@@ -1,0 +1,17 @@
+# 敏感凭据与本地环境配置
+.env
+.env.*
+!.env.example
+
+# 依赖与构建产物
+node_modules/
+
+# 微信开发者工具私有配置
+**/project.private.config.json
+
+# 生产交接与部署记录
+/docs/SERVER-HANDOFF.md
+/deploy/DEPLOY.md
+
+# 离线预览会内嵌构建时可读的完整攻略
+/preview/*.html

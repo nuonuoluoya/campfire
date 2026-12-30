@@ -1,0 +1,254 @@
+/* 书架上的水彩长卷 */
+.shelf-bar {padding:18rpx 14rpx 0 36rpx;margin-bottom:30rpx;border-bottom:1rpx solid var(--line)}
+.shelf-bar .row {gap:0}
+.filter {font-weight:500;font-size:28rpx;line-height:78rpx;position:relative;color:var(--muted);white-space:nowrap}
+.shelf-bar .filter {font-size:30rpx;margin-right:44rpx}
+.filter.active {font-weight:700;color:var(--a)}
+.filter.active:after {content:"";display:block;position:absolute;left:5%;bottom:-1rpx;width:90%;height:5rpx;background:var(--a);border-radius:6rpx}
+.counter {margin-left:9rpx;font:500 26rpx Georgia,serif}
+.cover,.route-art {position:relative;overflow:hidden;isolation:isolate;background:var(--soft)}
+.cover {
+ height:300rpx;margin-bottom:28rpx;border-radius:16rpx;
+ box-shadow:0 5rpx 16rpx #573b1912,0 1rpx 3rpx #63390016;
+}
+.art,.wash,.frame {position:absolute;pointer-events:none}
+.art {top:var(--shift);right:0;width:151%;height:306.5%;display:block}
+.wash {inset:0;background:linear-gradient(95deg,#fffbf2fc 0%,#fffbf2ef 24%,#fffbf2bd 39%,#fffbf24d 54%,#fffbf200 72%)}
+.frame {inset:0;border:1rpx solid #714c232c;border-radius:16rpx}
+.night .wash {background:linear-gradient(95deg,#1e262b 0%,#1e262bf5 20%,#1e262bcf 35%,#1e262b40 69%,#16191a24)}
+.night .art {filter:brightness(.76)}
+.night .frame {border-color:#ffffff27}
+.inscription,.over {position:relative;z-index:1;color:var(--deep)}
+.inscription {padding:0 0 0 38rpx;width:72%;pointer-events:none}
+.edition {height:69rpx;align-items:flex-start;gap:18rpx}
+.ribbon {font-size:25rpx;line-height:54rpx;text-align:center;letter-spacing:0;color:#fff6d9;width:48rpx;height:66rpx;background:var(--paint);clip-path:polygon(0 0,100% 0,100% 100%,50% 83%,0 100%);box-shadow:inset 5rpx 0 #ffffff18,inset -5rpx 0 #ffffff18}
+.edition-text {font-size:23rpx;color:var(--a);margin-top:16rpx;letter-spacing:.15em;font-weight:500}
+.booktitle {font-size:45rpx;line-height:1.42;letter-spacing:.01em;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.cover.theme-red .booktitle {letter-spacing:.09em}
+.suffix {font-size:36rpx;font-style:italic;font-weight:600;letter-spacing:.01em}
+.compact .suffix {font-size:32rpx}
+.facets {padding:0 0 14rpx;color:var(--muted);font-size:26rpx}
+.facets picker {max-width:34%;min-width:0}
+.facets .row {min-height:60rpx;gap:6rpx;line-height:1.35}
+.facets .icon {width:26rpx;height:26rpx}
+.recap {padding:18rpx 22rpx;margin:18rpx 0;background:var(--soft);font-size:28rpx;border-left:4rpx solid var(--a)}
+.recap .split {margin-bottom:6rpx}
+.facts {font-size:25rpx;letter-spacing:.05em;margin-top:3rpx;color:var(--ink)}
+.sep {margin:0 13rpx}
+.open {height:57rpx;padding:0 23rpx;gap:18rpx;background:var(--paint);display:inline-flex;margin-top:31rpx;color:#fffdf8;border-radius:9rpx;font-size:26rpx;font-weight:550;letter-spacing:.1em;box-shadow:0 3rpx 7rpx #512b141c}
+.open .icon {width:32rpx;height:32rpx}
+.folio {position:absolute;bottom:22rpx;right:24rpx;color:#fff;background:#28261ee0;border-radius:8rpx;font-size:23rpx;padding:2rpx 15rpx}
+.cover-progress {position:absolute;bottom:0;left:0;right:0;margin:0;border-radius:0;background:#fff5}
+.ornament {justify-content:center;padding:15rpx 0 6rpx;gap:18rpx}
+.hair {height:1rpx;width:78rpx;background:var(--gold);opacity:.4}
+.star {width:8rpx;height:8rpx;background:var(--gold);transform:rotate(45deg)}
+.more {text-align:center;color:var(--a);padding:22rpx}
+.compact .cover {height:166rpx;margin-bottom:18rpx}
+.compact .edition,.compact .open {display:none}
+.compact .inscription {padding-top:25rpx}
+.compact .booktitle {font-size:36rpx}
+.compact .art {width:102%}
+.facts {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.extra .ribbon {width:72rpx;white-space:nowrap}
+.extra .wash {background:linear-gradient(95deg,var(--paper) 8%,var(--paper) 40%,transparent 95%);opacity:.9}
+.extra .booktitle {letter-spacing:0;font-size:38rpx;text-shadow:0 0 10rpx var(--paper)}
+.book-no {display:none}
+.compact .extra {height:150rpx;box-shadow:none;background:var(--paper);border-radius:0;border-bottom:1rpx solid var(--line);margin-bottom:0}
+.compact .extra .wash {width:6rpx;height:78rpx;top:36rpx;left:2rpx;background:var(--a);border-radius:6rpx}
+.compact .extra .frame {display:none}
+.compact .extra .inscription {padding-left:32rpx;width:78%}
+.compact .extra .booktitle {font-size:32rpx}
+.compact .extra .facts {color:var(--muted);margin-top:8rpx;font-size:24rpx}
+.compact .extra .book-no,.compact .extra .folio {display:block;position:absolute;right:8rpx;top:51rpx;bottom:auto;font:italic 27rpx/48rpx var(--serif);color:var(--a);background:transparent;padding:0}
+.compact .extra .cover-progress {height:4rpx;background:transparent}
+.trail {margin:40rpx 0;padding-left:28rpx;border-left:4rpx solid var(--a)}
+.trail .h2 {margin-top:10rpx}
+.slots {margin:26rpx 0}
+.slots .btn {flex:1;padding:0}
+.route-art {height:180rpx;margin:8rpx -32rpx 0}
+.route-art .art {width:115%}
+.route-art:after {content:"";position:absolute;left:0;right:0;bottom:0;height:54rpx;background:linear-gradient(transparent,var(--paper))}
+.over {padding:23rpx 34rpx 0;width:80%}
+.over .h1 {margin:9rpx 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* 进度刻度与标题栏一起停留在纸页上沿 */
+.route-progress {position:sticky;z-index:12;background:var(--paper);margin:0 -32rpx 8rpx;padding:10rpx 34rpx 23rpx;border-bottom:1rpx solid var(--line)}
+.meter-caption {font-size:26rpx;font-weight:600;line-height:1.4;gap:11rpx;flex-wrap:wrap;font-variant-numeric:tabular-nums}
+.meter-count {color:var(--muted);font-size:24rpx;font-weight:400;font-variant-numeric:tabular-nums;white-space:nowrap}
+.meter-pct {color:var(--a);margin-left:auto;font-size:29rpx;font-weight:650;white-space:nowrap}
+.meter {height:9rpx;border-radius:9rpx;background:var(--line);margin-top:13rpx}
+.meter-fill {position:relative;height:100%;border-radius:inherit;background:var(--a);transition:width .24s ease-out}
+.meter-fill:after {content:"";position:absolute;right:0;top:50%;width:13rpx;height:13rpx;background:var(--a);border:3rpx solid var(--paper);border-radius:4rpx;transform:translate(50%,-50%) rotate(45deg)}
+.empty-fill:after {background:var(--paper);box-shadow:inset 0 0 0 3rpx var(--a)}
+.intro .meter-caption {margin-top:19rpx}
+.intro .meter {margin-bottom:6rpx}
+.eyebrow {color:var(--a);font-size:25rpx;letter-spacing:.07em;font-weight:600}
+.eyebrow.row {gap:8rpx}
+.eyebrow .icon {width:31rpx;height:31rpx}
+.tools {gap:0;margin-right:-13rpx}
+.tip {font-size:28rpx;margin:10rpx 0 24rpx}
+.large .tip {font-size:32rpx}
+.mynote {background:var(--soft);padding:18rpx;font-size:27rpx;margin-bottom:20rpx}
+.mynote text {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tasks-bar {border-bottom:1rpx solid var(--line)}
+.tasks-bar .filter-row {gap:30rpx}
+.tasks-bar .filter {font-size:26rpx}
+.tasks-bar .tick,.split.small .tick {width:30rpx;height:30rpx}
+.tick {border:2rpx solid var(--muted);width:39rpx;height:39rpx;border-radius:8rpx;display:flex;align-items:center;justify-content:center;color:var(--paper)}
+.tick.selected {background:var(--a);border-color:var(--a)}
+.tick .icon {width:92%;height:92%}
+.task {display:flex;align-items:stretch;border-bottom:1rpx solid var(--line)}
+.task .body {padding:26rpx 0}
+.checkarea {padding:31rpx 0 0 3rpx;width:65rpx;flex:none}
+.expander {display:flex;justify-content:flex-end;padding-top:33rpx;width:48rpx;flex:none;color:var(--muted)}
+.expander .icon {width:30rpx;height:30rpx}
+.task-copy {font-size:var(--body);line-height:1.7}
+.checked .task-copy {color:var(--muted);text-decoration:line-through}
+.tag {border-radius:6rpx;background:var(--soft);font-size:23rpx;padding:5rpx 10rpx;margin-right:13rpx;vertical-align:3rpx;font-weight:600;white-space:nowrap}
+.tag.must {color:#963e2c;background:#f7e4d9}
+.tag.get {color:#175e52;background:#deefe8}
+.tag.skip {color:var(--muted)}
+.night .tag.must {color:#ffb69b;background:#56332d}
+.night .tag.get {color:#9ddcc8;background:#21423d}
+.alert {font-size:24rpx;font-weight:600}
+.explain {font-size:28rpx;color:var(--muted);margin-top:20rpx;background:var(--soft);padding:20rpx;border-radius:10rpx}
+.large .explain {font-size:32rpx}
+.actions {margin:35rpx 0 18rpx}
+.actions .btn {min-width:210rpx}
+.num {font-family:Georgia,serif;color:var(--gold);margin-right:12rpx}
+.step-list {background:var(--soft);padding:0 22rpx}
+.step-list .line:last-child {border:0}
+.notepaper {margin:26rpx 0 14rpx;padding:15rpx 12rpx;min-height:210rpx;background:repeating-linear-gradient(to bottom,transparent,transparent 58rpx,var(--line) 58rpx,var(--line) 60rpx) center 15rpx / 100% 60rpx;line-height:60rpx;width:100%;font-size:var(--body)}
+.stamps {display:flex;flex-wrap:wrap;padding-top:22rpx}
+.stamp {width:33.333%;text-align:center;font-size:24rpx;color:var(--muted);padding:22rpx 6rpx}
+.seal {width:88rpx;height:88rpx;border:3rpx dashed var(--line);display:flex;align-items:center;justify-content:center;margin:0 auto 15rpx;border-radius:18rpx;font-size:30rpx}
+.inked {color:var(--a)}
+.inked .seal {transform:rotate(-9deg);border:7rpx double var(--a)}
+.stat-row {display:flex;align-items:center;justify-content:space-between;margin:22rpx 0}
+.stat-row text,.stat-row input {width:22%;text-align:center}
+.stat-row text:first-child {width:32%;text-align:left}
+.stat-row input,.attr input {text-align:center;padding:0 5rpx;background:var(--soft);height:70rpx;border-radius:10rpx;color:var(--ink)}
+.attr {text-align:center;width:12%;font-size:26rpx}
+.attr input {margin:12rpx 0;width:100%}
+
+/* 平板竖屏与分屏共用单栏，书架按可用宽度增加列数。 */
+@media (min-width:480px) {
+  .shelf-bar {max-width:var(--column);margin:8px auto 20px;padding:0 var(--inset);border-bottom-width:1px}
+  .filter {font-size:16px;line-height:46px}
+  .filter.active:after {left:5%;bottom:-1px;height:3px}
+  .shelf-bar .filter {font-size:17px;margin-right:26px}
+  .counter {font-size:15px;margin-left:6px}
+  .facets {padding-bottom:6px;font-size:15px}
+  .facets .row {min-height:38px;gap:5px}
+  .facets .icon {width:16px;height:16px}
+  .covers {display:grid;grid-template-columns:minmax(0,1fr);gap:18px}
+  .cover {height:178px;margin:0;border-radius:10px;box-shadow:0 3px 10px #573b1912}
+  .frame {border-width:1px;border-radius:10px}
+  .inscription {padding-left:20px;width:81%}
+  .edition {height:41px;gap:10px}
+  .ribbon {width:28px;height:37px;font-size:14px;line-height:30px;box-shadow:inset 3px 0 #ffffff18}
+  .extra .ribbon {width:42px}
+  .edition-text {font-size:13px;margin-top:9px}
+  .booktitle,.extra .booktitle {font-size:24px;text-shadow:0 0 5px var(--paper)}
+  .suffix {font-size:20px}
+  .facts {font-size:14px;margin-top:3px}
+  .sep {margin:0 7px}
+  .open {height:34px;margin-top:18px;padding:0 14px;gap:10px;font-size:15px;border-radius:6px}
+  .open .icon {width:18px;height:18px}
+  .folio {bottom:14px;right:14px;font-size:13px;padding:2px 9px;border-radius:5px}
+  .cover-progress {margin:0}
+  .compact .cover,.compact .extra {height:100px;margin:0}
+  .compact .inscription {padding-top:16px}
+  .compact .booktitle {font-size:21px}
+  .compact .suffix {font-size:18px}
+  .compact .extra {border-bottom-width:1px}
+  .compact .extra .wash {width:4px;height:52px;top:24px;left:1px;border-radius:4px}
+  .compact .extra .inscription {padding-left:20px}
+  .compact .extra .booktitle {font-size:18px}
+  .compact .extra .facts {margin-top:5px;font-size:14px}
+  .compact .extra .book-no,.compact .extra .folio {right:6px;top:36px;font-size:14px;line-height:28px}
+  .compact .extra .cover-progress {height:3px}
+  .ornament {padding:28px 0 12px;gap:11px}
+  .hair {height:1px;width:46px}
+  .star {height:5px;width:5px}
+  .more {padding:18px}
+  .trail {margin:24px 0;padding-left:18px;border-left-width:3px}
+  .trail .h2 {margin-top:6px}
+  .slots {margin:16px 0}
+  .route-art {height:152px;margin:10px 0 0;border-radius:12px 12px 0 0}
+  .route-art:after {height:45px}
+  .over {padding:33px 26px 0}
+  .over .h1 {font-size:31px;margin:8px 0}
+  .eyebrow {font-size:15px}
+  .eyebrow.row {gap:6px}
+  .eyebrow .icon {width:18px;height:18px}
+  .route-progress {margin:0 0 16px;padding:10px 2px 18px;border-bottom-width:1px}
+  .meter-caption {font-size:16px;gap:10px}
+  .meter-count {font-size:14px}
+  .meter-pct {font-size:18px}
+  .meter {height:6px;margin-top:9px}
+  .meter-fill:after {width:9px;height:9px;border-width:2px;border-radius:2px}
+  .empty-fill:after {box-shadow:inset 0 0 0 2px var(--a)}
+  .intro .meter-caption {margin-top:14px}
+  .intro .meter {margin-bottom:5px}
+  .tools {gap:0;margin-right:0;flex:none}
+  .tip {font-size:16px;margin:8px 0 18px}
+  .large .tip,.large .explain {font-size:18px}
+  .recap {font-size:16px;padding:14px 16px;margin:12px 0;border-left-width:3px}
+  .recap .split {margin-bottom:4px}
+  .mynote {padding:12px;font-size:16px;margin-bottom:12px}
+  .tasks-bar,.task {border-bottom-width:1px}
+  .tasks-bar .filter-row {gap:24px}
+  .tasks-bar .filter {font-size:16px}
+  .tasks-bar .tick,.split.small .tick {width:18px;height:18px}
+  .tick {width:23px;height:23px;border-width:1px;border-radius:5px}
+  .task .body {padding:17px 0}
+  .checkarea {width:44px;padding:21px 0 0 3px}
+  .expander {width:42px;padding-top:22px}
+  .expander .icon {width:19px;height:19px}
+  .tag {font-size:14px;padding:3px 7px;border-radius:4px;margin-right:9px;vertical-align:1px}
+  .alert {font-size:14px}
+  .explain {font-size:16px;margin-top:12px;padding:14px;border-radius:7px}
+  .actions {margin:23px 0 12px}
+  .actions .btn {min-width:128px}
+  .num {margin-right:5px}
+  .step-list {padding:0 14px}
+  .notepaper {margin:17px 0 9px;padding:10px 8px;min-height:160px;background:repeating-linear-gradient(transparent,transparent 35px,var(--line) 35px,var(--line) 36px) center 10px / 100% 36px;line-height:36px}
+  .stamps {padding-top:12px}
+  .stamp {font-size:15px;padding:13px 4px}
+  .seal {width:52px;height:52px;border-width:2px;margin-bottom:10px;border-radius:11px;font-size:17px}
+  .inked .seal {border-width:4px}
+  .stat-row {margin:14px 0}
+  .stat-row input,.attr input {height:44px;padding:0 4px;border-radius:6px}
+  .attr {font-size:16px}
+  .attr input {margin:8px 0}
+}
+@media (min-width:720px) {
+  .covers {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .cover:only-child {grid-column:1/-1;width:100%;max-width:520px;justify-self:center}
+}
+@media (min-width:1080px) {
+  .covers {grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+
+/* 横屏只固定目录，正文沿用页面滚动和全册进度吸顶。 */
+.open-book .wrap {display:grid;grid-template-columns:minmax(254px,28%) minmax(0,1fr);column-gap:36px;align-items:start}
+.open-book .wrap>.warn {grid-column:1/-1}
+.open-book .directory {position:sticky;top:var(--head-height);min-width:0;border-right:1px solid var(--line);padding-right:18px}
+.directory-head {height:66px;margin-right:6px;border-bottom:1px solid var(--line);font-size:19px}
+.directory-head .icon {color:var(--a)}
+.open-book .chapter-list {display:block;height:calc(100vh - var(--head-height) - 148px - env(safe-area-inset-bottom));overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}
+.open-book .chapter>.line {min-height:54px;padding:12px 7px;gap:7px;font-size:16px}
+.open-book .chapter .icon {width:17px;height:17px}
+.open-book .chapter .num {font-size:14px;margin:0}
+.open-book .chapter .meter-count {font-size:13px}
+.open-book .chapter.here>.line .body {font-weight:600;color:var(--a)}
+.open-book .step-list {padding:4px 0;background:transparent}
+.open-book .step-list .line {border:0;min-height:44px;font-size:14px;padding:10px 10px 10px 16px;border-radius:6px}
+.open-book .step-list .line.accent {background:var(--soft);box-shadow:inset 3px 0 var(--a)}
+.open-book .step-list text {white-space:nowrap;font-size:13px}
+.open-book .reading {min-width:0}
+/* 窗口缩小时，在微信送达 resize 事件前先让正文占满单栏。 */
+@media (max-width:959px) {
+  .open-book .wrap {display:block}
+  .open-book .directory {display:none}
+}

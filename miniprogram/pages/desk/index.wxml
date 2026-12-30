@@ -1,0 +1,357 @@
+<view class="paper theme-{{theme}} {{dark?'night':''}} {{large?'large':''}} {{panel==='shelf'?'library':''}} {{wide && panel==='route'?'open-book':''}}" style="--head-height:{{cap+navHeight}}px">
+  <view class="head" style="padding-top:{{cap}}px">
+    <view class="row navline" style="height:{{navHeight}}px">
+      <block wx:if="{{panel==='shelf'}}">
+        <view class="rose"></view>
+        <view class="brand serif">像素罗盘</view>
+      </block>
+      <block wx:else>
+        <view class="hit" bindtap="back" aria-label="返回"><view class="icon i-ChevronLeft"></view></view>
+        <view class="serif head-title">{{header}}</view>
+      </block>
+    </view>
+  </view>
+  <view wx:if="{{verifying}}" class="empty">正在验证微信账号</view>
+  <view wx:elif="{{blocked}}" class="empty">
+    <view class="h2">{{status}}</view>
+    <view class="muted">暂时无法打开你的存档，请检查连接后重试。</view>
+    <view class="btn" bindtap="start">重新连接</view>
+  </view>
+
+  <block wx:elif="{{panel==='shelf'}}">
+    <view class="shelf-bar split">
+      <view class="row filter-row">
+        <view wx:for="{{filters}}" wx:key="*this" class="filter {{filter===index?'active':''}}" data-i="{{index}}" bindtap="bookFilter">{{item}}<text wx:if="{{index===0}}" class="counter">{{bookTotal}}</text></view>
+      </view>
+      <view class="row">
+        <view class="hit" bindtap="searchShelf" aria-label="查找攻略"><view class="icon i-{{search?'X':'Search'}}"></view></view>
+        <view class="hit" bindtap="preference" data-key="dark" aria-label="切换明暗"><view class="icon i-{{dark?'Sun':'Moon'}}"></view></view>
+      </view>
+    </view>
+    <view class="wrap">
+      <view class="field row" wx:if="{{search||bookTotal>9}}"><view class="icon i-Search"></view><input focus="{{search}}" value="{{query}}" placeholder="游戏名、别名或简拼" bindinput="queryShelf" confirm-type="search"/></view>
+      <view class="facets split" wx:if="{{search||bookTotal>9}}">
+        <picker range="{{seriesNames}}" value="{{series}}" data-key="series" bindchange="classify"><view class="row">{{seriesNames[series]}}<view class="icon i-ChevronDown"></view></view></picker>
+        <picker range="{{genres}}" value="{{genre}}" data-key="genre" bindchange="classify"><view class="row">{{genres[genre]}}<view class="icon i-ChevronDown"></view></view></picker>
+        <picker range="{{orders}}" value="{{order}}" data-key="order" bindchange="classify"><view class="row">{{orders[order]}}<view class="icon i-ChevronDown"></view></view></picker>
+      </view>
+      <view class="small muted footnote" wx:if="{{bookTotal>9}}">匹配 {{matched}} 册<text wx:if="{{matched}}"> · 第 {{offset+1}} 至 {{offset+books.length}} 册</text></view>
+      <view wx:if="{{notice}}" class="small warn" bindtap="refreshLibrary">{{notice}}</view>
+      <view class="covers {{compact||matched>9?'compact':''}}">
+        <view class="cover theme-{{item.theme}} {{item.extra?'extra':''}}" wx:for="{{books}}" wx:key="id" bindtap="openBook" data-id="{{item.id}}" hover-class="press" aria-role="button" aria-label="{{item.title}}">
+          <image wx:if="{{!item.extra||(!compact&&matched<=9)}}" class="art" src="/assets/journey.jpg" mode="scaleToFill"/>
+          <view class="wash"></view><view class="frame"></view>
+          <view class="inscription">
+            <view class="edition row"><view class="ribbon serif">{{item.serial}}</view><text class="edition-text">{{item.tag}}</text></view>
+            <view class="booktitle serif" wx:if="{{item.suffix}}">空之轨迹 <text class="suffix">{{item.suffix}}</text></view>
+            <view class="booktitle serif" wx:else>{{item.title}}</view>
+            <view class="facts"><text wx:if="{{item.extra && item.series}}">{{item.series}}　</text>{{item.chapters}} 章<text class="sep">·</text>{{item.steps}} 步</view>
+            <view class="open row"><text>{{item.done?'重温':item.started?'继续':'启程'}}</text><view class="icon i-ArrowRight"></view></view>
+          </view>
+          <view class="folio" wx:if="{{item.started}}">{{item.done?'已完成':'第 '+item.at+' 步'}}</view>
+          <view class="book-no" wx:if="{{item.extra && !item.started}}">№ {{item.serial}}</view>
+          <view class="bar cover-progress" wx:if="{{item.started}}"><view style="width:{{item.pct}}%"></view></view>
+        </view>
+      </view>
+      <view class="empty" wx:if="{{!books.length}}">
+        <view class="icon big i-BookOpen"></view>
+        <view>{{query||series||genre?'未找到匹配的攻略':filter===2?'暂无已完成的攻略':'暂无进行中的攻略'}}</view>
+        <view class="link" bindtap="searchShelf">清空筛选</view>
+      </view>
+      <view wx:elif="{{moreBooks}}" class="more" bindtap="showMore">再翻十二册</view>
+      <view wx:elif="{{offset||nextBatch}}" class="split actions">
+        <view class="btn ghost {{!offset?'disabled':''}}" data-d="-1" bindtap="turnShelf">上一页</view>
+        <view class="btn ghost {{!nextBatch?'disabled':''}}" data-d="1" bindtap="turnShelf">下一页</view>
+      </view>
+      <view wx:else class="ornament row"><view class="hair"></view><view class="star"></view><view class="hair"></view></view>
+    </view>
+  </block>
+
+  <view class="wrap" wx:elif="{{panel==='trail'}}">
+    <view class="intro">
+      <view class="muted">已读 {{played}} 册 · 已核对 {{checked}} 项 · 已完成 {{finished}} 册</view>
+    </view>
+    <view wx:if="{{!books.length}}" class="empty">
+      <view class="icon big i-Route"></view>
+      <view>暂无足迹</view>
+      <view class="btn" bindtap="navigate" data-to="shelf">去世界</view>
+    </view>
+    <view wx:for="{{books}}" wx:key="id" class="trail theme-{{item.theme}}" bindtap="openBook" data-id="{{item.id}}">
+      <view class="small muted">{{item.stamp}}</view>
+      <view class="split"><view class="h2 accent">{{item.title}}</view><view class="icon i-ArrowRight accent"></view></view>
+      <view class="bar"><view style="width:{{item.pct}}%"></view></view>
+      <view class="split small"><text>读到第 {{item.at}} 步</text><text>已核对 {{item.count}} / {{item.total}} 项</text></view>
+    </view>
+    <view wx:if="{{moreBooks}}" class="more" bindtap="showMore">查看更多</view>
+    <view wx:elif="{{offset||nextBatch}}" class="split actions">
+      <view class="btn ghost {{!offset?'disabled':''}}" data-d="-1" bindtap="turnShelf">上一页</view>
+      <view class="btn ghost {{!nextBatch?'disabled':''}}" data-d="1" bindtap="turnShelf">下一页</view>
+    </view>
+  </view>
+
+  <view class="wrap" wx:elif="{{panel==='settings'}}">
+    <view class="intro">
+      <view class="row"><view class="rose"></view><view class="h1">{{cloud?'微信旅人':'旅人 '+slot}}</view></view>
+      <view class="muted">{{status}} · 已翻阅 {{played}} 册</view>
+    </view>
+    <block wx:if="{{!cloud}}">
+      <view class="h3">切换本机旅人</view>
+      <view class="split slots"><view wx:for="{{options}}" wx:key="*this" class="btn {{slot===item?'':'ghost'}}" data-slot="{{item}}" bindtap="changeSlot">旅人 {{item}}</view></view>
+      <view class="muted small">清除缓存或换设备前，请逐册导出备份。</view>
+    </block>
+    <view wx:else class="line split" bindtap="sync">立即同步<view class="icon i-RotateCcw"></view></view>
+    <view class="section-title">阅读偏好</view>
+    <view class="line split" data-key="dark" bindtap="preference">夜读模式<view class="toggle {{dark?'on':''}}"></view></view>
+    <view class="line split" data-key="large" bindtap="preference">放大攻略正文<view class="toggle {{large?'on':''}}"></view></view>
+    <view class="line split" data-key="compact" bindtap="preference">紧凑视图<view class="toggle {{compact?'on':''}}"></view></view>
+  </view>
+
+  <block wx:else>
+    <view class="wrap">
+      <view wx:if="{{conflict && panel!=='saves'}}" class="warn link" bindtap="navigate" data-to="saves">存档冲突 · 选择版本 →</view>
+      <view wx:if="{{panel==='toc' || (wide && panel==='route')}}" class="directory">
+        <view wx:if="{{panel==='toc'}}" class="intro">
+          <view class="h2">{{guide.title}}</view>
+          <view class="meter-caption row">
+            <text>全册</text><text class="meter-count">{{checked}} / {{total}} 项 · {{earned}} 枚印章</text><text class="meter-pct">{{progressLabel}}</text>
+          </view>
+          <view class="meter"><view class="meter-fill {{checked?'':'empty-fill'}}" style="width:{{progress}}%"></view></view>
+        </view>
+        <view wx:else class="directory-head split">
+          <view class="row serif"><view class="icon i-List"></view>章节目录</view>
+          <text class="meter-count">{{chapters.length}} 章</text>
+        </view>
+        <scroll-view class="chapter-list" scroll-y="{{panel==='route'}}" scroll-into-view="{{panel==='route'?tocAnchor:''}}">
+          <view wx:for="{{chapters}}" wx:key="c" id="chapter-{{item.c}}" class="chapter {{currentChapter===item.c?'here':''}}">
+            <view class="line split {{item.lock?'muted':''}}" bindtap="foldChapter" data-c="{{item.c}}">
+              <view class="row body"><text class="num">{{item.number}}</text>{{item.title}}</view>
+              <view wx:if="{{!item.lock && item.total}}" class="meter-count">{{item.n}} / {{item.total}}</view>
+              <view class="icon i-{{item.lock?'LockKeyhole':item.complete?'CircleCheck':fold===item.c?'ChevronDown':'ChevronRight'}}"></view>
+            </view>
+            <view wx:if="{{fold===item.c}}" class="step-list">
+              <view wx:for="{{places}}" wx:for-item="st" wx:key="n" id="step-{{st.n}}" class="line split small {{at===st.n?'accent weight':''}}" data-n="{{st.n}}" bindtap="jump">
+                <view class="body">{{st.number}}　{{st.title}}</view><text wx:if="{{st.lock||st.total}}">{{st.lock?'跳至此处':st.nDone+' / '+st.total}}</text>
+              </view>
+            </view>
+          </view>
+        </scroll-view>
+      </view>
+      <view wx:if="{{panel==='route'}}" class="reading">
+        <view class="route-art" bindtap="{{wide?'':'navigate'}}" data-to="toc">
+          <image class="art" src="/assets/journey.jpg" mode="scaleToFill"/><view class="wash"></view>
+          <view class="over">
+            <view wx:if="{{wide}}" class="row eyebrow"><view class="icon i-MapPin"></view>步骤 {{stepNo}} / {{stepCount}}</view>
+            <view wx:else class="row eyebrow"><view class="icon i-List"></view>章节目录<view class="icon i-ChevronRight"></view></view>
+            <view class="h1 serif">{{chap}}</view>
+          </view>
+        </view>
+        <view class="route-progress" style="top:{{cap+navHeight}}px" aria-label="全册已完成 {{checked}} 项，共 {{total}} 项">
+          <view class="meter-caption row">
+            <text>全册进度</text><text class="meter-count">{{checked}} / {{total}} 项</text><text class="meter-pct">{{progressLabel}}</text>
+          </view>
+          <view class="meter"><view class="meter-fill {{checked?'':'empty-fill'}}" style="width:{{progress}}%"></view></view>
+        </view>
+        <view class="split">
+          <view wx:if="{{wide}}" class="h1">{{stepTitle}}</view>
+          <view wx:else class="row accent small weight"><view class="icon i-MapPin"></view>步骤 {{stepNo}} / {{stepCount}}</view>
+          <view class="row tools">
+            <view class="hit" bindtap="navigate" data-to="find" aria-label="查找本册"><view class="icon i-Search"></view></view>
+            <view class="hit {{focus?'accent':''}}" bindtap="toggle" data-key="focus" aria-label="一次一条"><view class="icon i-{{focus?'Eye':'EyeOff'}}"></view></view>
+          </view>
+        </view>
+        <view wx:if="{{!wide}}" class="h1">{{stepTitle}}</view>
+        <view class="tip muted" wx:if="{{!resuming && tip}}">{{tip}}</view>
+        <view class="recap" wx:if="{{resuming}}" data-key="resuming" bindtap="{{tip?'toggle':''}}">
+          <view class="split small"><text class="accent weight">上回读到这里</text><text wx:if="{{tip}}" class="muted">本步提示 ›</text></view>
+          <view>{{reminder}}</view>
+        </view>
+        <view class="row mynote" wx:if="{{myNote}}" data-to="diary" bindtap="navigate"><view class="icon i-Feather"></view><text>{{myNote}}</text></view>
+        <view class="split tasks-bar">
+          <view class="row filter-row">
+            <view class="filter {{taskFilter===index?'active':''}}" wx:for="{{taskFilters}}" wx:key="*this" bindtap="taskFilter" data-i="{{index}}">{{item}}</view>
+          </view>
+          <view class="muted small row" bindtap="toggle" data-key="pending" wx:if="{{!focus}}"><view class="tick {{pending?'selected':''}}"><view wx:if="{{pending}}" class="icon i-Check"></view></view>未完成</view>
+          <view class="small accent" wx:else bindtap="toggle" data-key="focus">退出专注</view>
+        </view>
+        <view wx:for="{{rows}}" wx:key="key" class="task {{item.done?'checked':''}}">
+          <view class="checkarea" bindtap="mark" data-key="{{item.key}}" aria-role="checkbox" aria-checked="{{item.done}}" aria-label="{{item.title}}">
+            <view class="tick {{item.done?'selected':''}}"><view wx:if="{{item.done}}" class="icon i-Check"></view></view>
+          </view>
+          <view class="body" bindtap="{{item.more?'details':''}}" data-key="{{item.key}}">
+            <view class="task-title"><text class="tag {{item.type}}">{{item.label}}</text><text wx:if="{{item.urgent}}" class="alert">易错过 </text><text wx:if="{{!item.more}}" class="small muted">{{item.cat}} · </text><text class="task-copy">{{item.title}}</text></view>
+            <view wx:if="{{item.more && expanded===item.key}}" class="explain"><text class="accent">{{item.cat}}　</text>{{item.more}}</view>
+          </view>
+          <view wx:if="{{item.more}}" class="expander" data-key="{{item.key}}" bindtap="details"><view class="icon i-{{expanded===item.key?'ChevronDown':'ChevronRight'}}"></view></view>
+        </view>
+        <view wx:if="{{!rows.length}}" class="empty short">
+          <view>暂无匹配项</view>
+          <view class="link" bindtap="resetFilters">查看全部</view>
+        </view>
+        <view class="split actions">
+          <view class="btn ghost {{at===0?'disabled':''}}" bindtap="jump" data-n="{{at-1}}"><view class="icon i-ArrowLeft"></view>上一步</view>
+          <view class="meter-count" wx:if="{{stepTotal}}">本步 {{stepDone}} / {{stepTotal}}</view>
+          <view class="btn" wx:if="{{!last}}" bindtap="jump" data-n="{{at+1}}">{{chapterEnd?'下一章':'下一步'}}<view class="icon i-ArrowRight"></view></view>
+          <view class="btn" wx:else bindtap="navigate" data-to="collection">核对收集</view>
+        </view>
+        <view class="split small">
+          <view class="link" bindtap="navigate" data-to="audit"><view class="icon i-ClipboardCheck"></view>{{guide.audit?'章末对账':'分支复查'}}</view>
+          <view class="link" bindtap="toggle" data-key="focus">{{focus?'展开本步':'一次看一条'}}</view>
+        </view>
+      </view>
+
+      <block wx:elif="{{panel==='collection'}}">
+        <view class="intro">
+          <view class="split"><view class="h1">收集手册</view><view class="hit" data-to="find" bindtap="navigate"><view class="icon i-Search"></view></view></view>
+          <view class="meter-caption row">
+            <text>已收集</text><text class="meter-count">{{itemCount}} / {{items}} 项</text><text class="meter-pct">{{collectionProgressLabel}}</text>
+          </view>
+          <view class="meter"><view class="meter-fill {{itemCount?'':'empty-fill'}}" style="width:{{collectionProgress}}%"></view></view>
+        </view>
+        <view class="split">
+          <view class="link" data-to="audit" bindtap="navigate"><view class="icon i-ClipboardCheck"></view>{{guide.audit?'章末对账':'分支复查'}}</view>
+          <view wx:if="{{guide.magic}}" class="link" data-to="magic" bindtap="navigate"><view class="icon i-Waypoints"></view>回路试配</view>
+        </view>
+        <view class="line split" wx:for="{{groups}}" wx:key="k" bindtap="openGroup" data-k="{{item.k}}">
+          <view>{{item.title}}</view><view class="row small muted">{{item.n}} / {{item.total}}<view class="icon i-{{item.avail?'ChevronRight':'LockKeyhole'}}"></view></view>
+        </view>
+      </block>
+
+      <block wx:elif="{{panel==='list'||panel==='find'}}">
+        <view class="intro" wx:if="{{panel==='list'}}">
+          <view class="h2">{{groupTitle}}</view>
+          <view class="muted small">{{groupNote}}</view>
+          <view class="meter-caption row">
+            <text>本类</text><text class="meter-count">{{groupCount}} / {{groupTotal}} 项</text><text class="meter-pct">{{groupProgressLabel}}</text>
+          </view>
+          <view class="meter"><view class="meter-fill {{groupCount?'':'empty-fill'}}" style="width:{{groupProgress}}%"></view></view>
+        </view>
+        <view class="field row"><view class="icon i-Search"></view><input bindinput="query" value="{{q}}" focus="{{panel==='find'}}" placeholder="{{panel==='list'?'搜索名称、地点、提示':'搜索已读步骤与已开放收集'}}" confirm-type="search"/></view>
+        <view class="split small" wx:if="{{panel==='list'}}">
+          <picker range="{{regions}}" value="{{region}}" bindchange="region"><view class="link">{{regions[region]}}<view class="icon i-ChevronDown"></view></view></picker>
+          <view class="row" bindtap="toggle" data-key="listPending"><view class="tick {{listPending?'selected':''}}"><view class="icon i-Check" wx:if="{{listPending}}"></view></view>仅未完成</view>
+        </view>
+        <view wx:if="{{q || panel==='list'}}" class="muted small footnote">找到 {{matches}} 项</view>
+        <view class="task {{item.done?'checked':''}}" wx:for="{{results}}" wx:key="key">
+          <view class="checkarea" data-key="{{item.key}}" bindtap="mark"><view class="tick {{item.done?'selected':''}}"><view class="icon i-Check" wx:if="{{item.done}}"></view></view></view>
+          <view class="body">
+            <view data-key="{{item.key}}" bindtap="{{item.more?'details':''}}">
+              <view class="task-copy weight">{{item.title}}</view>
+              <view wx:if="{{item.action}}" class="small muted">{{item.action}}</view>
+              <view class="small accent" wx:if="{{panel==='find'}}">{{item.cat}} · {{item.source}}</view>
+              <view class="explain" wx:if="{{item.more && expanded===item.key}}">{{item.more}}</view>
+            </view>
+            <view class="link small" wx:if="{{item.type}}" bindtap="jump" data-n="{{item.n}}">回到这一步</view>
+          </view>
+          <view wx:if="{{item.more}}" class="expander" data-key="{{item.key}}" bindtap="details"><view class="icon i-{{expanded===item.key?'ChevronDown':'ChevronRight'}}"></view></view>
+        </view>
+        <view class="split actions" wx:if="{{pages>1}}">
+          <view class="btn ghost {{pageNumber===1?'disabled':''}}" data-d="-1" bindtap="flip">上一页</view>
+          <text class="small">{{pageNumber}} / {{pages}}</text>
+          <view class="btn ghost {{pageNumber===pages?'disabled':''}}" data-d="1" bindtap="flip">下一页</view>
+        </view>
+      </block>
+
+      <block wx:elif="{{panel==='diary'}}">
+        <view class="intro">
+          <view class="eyebrow">{{chap}}</view><view class="h2">{{stepTitle}}</view>
+          <textarea class="notepaper" maxlength="4000" value="{{myNote}}" bindinput="note" placeholder="本步笔记" auto-height="{{true}}"/>
+          <view class="muted small">{{status}}</view>
+        </view>
+        <view class="split section-title"><text>旅途印章</text><text class="small muted">{{earned}} / {{chapters.length}}</text></view>
+        <view class="stamps">
+          <view wx:for="{{chapters}}" wx:key="c" class="stamp {{item.complete?'inked':''}}" bindtap="jump" data-n="{{item.start}}">
+            <view class="seal serif">{{item.complete?'已阅':item.number}}</view>
+            <view class="small">{{item.title}}</view>
+          </view>
+        </view>
+        <view class="section-title" wx:if="{{notes.length}}">往日手记</view>
+        <view class="line" wx:for="{{notes}}" wx:key="n" bindtap="jump" data-n="{{item.n}}"><view class="accent small">{{item.title}}</view><text>{{item.note}}</text></view>
+      </block>
+
+      <block wx:elif="{{panel==='saves'}}">
+        <view class="intro">
+          <view class="split"><view class="h1">旅程存档</view><view class="small accent">{{cloud?'微信旅人':'旅人 '+slot}} · {{status}}</view></view>
+          <view>{{chap}} · {{stepTitle}}</view>
+          <view class="meter-caption row">
+            <text>全册</text><text class="meter-count">{{checked}} / {{total}} 项</text><text class="meter-pct">{{progressLabel}}</text>
+          </view>
+          <view class="meter"><view class="meter-fill {{checked?'':'empty-fill'}}" style="width:{{progress}}%"></view></view>
+        </view>
+        <view wx:if="{{conflict}}" class="box">
+          <view class="warn">本机和云端进度不一致。</view>
+          <view class="split"><view class="link" bindtap="resolve" data-side="local">保留本机</view><view class="link" bindtap="resolve" data-side="cloud">保留云端</view></view>
+        </view>
+        <view class="split section-title">分支存档 <view class="link small" bindtap="snapshot">＋ 留一份 {{copies.length}} / 3</view></view>
+        <view class="muted small">仅保存攻略进度，游戏内需另行存档。</view>
+        <view wx:for="{{copies}}" wx:key="id" class="line split">
+          <view class="body" data-i="{{index}}" bindtap="restore"><view class="weight">{{item.name}}</view><view class="muted small">{{item.title}} · {{item.stamp}}</view></view>
+          <view class="link small" data-i="{{index}}" bindtap="restore">恢复</view>
+          <view class="hit" data-i="{{index}}" aria-label="删除" bindtap="removeCopy"><view class="icon i-Trash2"></view></view>
+        </view>
+        <view class="section-title">与离线版互通</view>
+        <view class="split">
+          <view class="link" bindtap="importFile"><view class="icon i-Upload"></view>导入 JSON</view>
+          <view class="link" bindtap="exportFile"><view class="icon i-Download"></view>导出 JSON</view>
+        </view>
+        <view class="muted small">导出文件含本册进度、私人笔记和对账数，不含分支存档。</view>
+        <view wx:if="{{cloud}}" class="line split" bindtap="sync">立即同步<view class="icon i-RotateCcw"></view></view>
+        <view class="line split" data-to="info" bindtap="navigate">版本、范围与出处<view class="icon i-Info"></view></view>
+      </block>
+
+      <block wx:elif="{{panel==='info'}}">
+        <view class="intro"><view class="h2">{{guide.title}}</view><view class="small accent">{{version}}</view></view>
+        <view>{{scope}}</view>
+        <view class="section-title">资料与署名</view>
+        <view class="small muted">部分原文含剧透。</view>
+        <view wx:for="{{sources}}" wx:key="i" class="line split" bindtap="copyLink" data-i="{{index}}">
+          <view class="body"><view>{{item.name}}</view><view class="muted small">{{item.note}}</view></view><view class="icon i-Copy"></view>
+        </view>
+      </block>
+
+      <block wx:elif="{{panel==='audit'}}">
+        <picker range="{{regions}}" value="{{auditC}}" bindchange="auditChapter"><view class="link h2">{{regions[auditC]}}<view class="icon i-ChevronDown"></view></view></picker>
+        <block wx:if="{{stats.length}}">
+          <view class="small muted">章末累计数</view>
+          <view class="stat-row small muted"><text>项目</text><text>参考</text><text>实得</text><text>差额</text></view>
+          <view wx:for="{{stats}}" wx:key="k">
+            <view class="stat-row"><text>{{item.label}}</text><text>{{item.goal}}</text><input type="number" maxlength="5" placeholder="—" data-k="{{item.k}}" value="{{item.value}}" bindinput="stat"/><text class="{{item.tip?'warn':'accent'}}">{{item.gap}}</text></view>
+            <view wx:if="{{item.tip}}" class="small muted">{{item.tip}}</view>
+          </view>
+        </block>
+        <view class="section-title">本章已读未勾选 · {{gaps.length}}</view>
+        <view class="line" wx:for="{{gaps}}" wx:key="key" bindtap="jump" data-n="{{item.n}}">
+          <view class="small accent">{{item.urgent?'易错过 · ':''}}{{item.source}}</view>{{item.title}}
+        </view>
+        <block wx:if="{{forks.length}}">
+          <view class="section-title">已读分支存档点</view>
+          <view class="line" wx:for="{{forks}}" wx:key="key" bindtap="jump" data-n="{{item.n}}"><view class="small accent">{{item.source}}</view>{{item.title}}</view>
+        </block>
+      </block>
+
+      <block wx:elif="{{panel==='magic'}}">
+        <view wx:if="{{!calc}}" class="empty">尚未开放魔法配方。</view>
+        <block wx:else>
+          <picker range="{{calc.names}}" value="{{calc.index}}" bindchange="pickSpell"><view class="link h2">{{calc.names[calc.index]}}<view class="icon i-ChevronDown"></view></view></picker>
+          <view>需要 {{calc.need}}</view>
+          <view class="muted small footnote">同一导力线路的属性总和</view>
+          <view class="split"><view class="attr" wx:for="{{calc.values}}" wx:key="e">{{item.e}}<input type="number" maxlength="3" data-i="{{index}}" placeholder="0" value="{{item.v}}" bindinput="element"/></view></view>
+          <view class="split"><text class="accent">{{calc.lack?'还差 '+calc.lack:'属性要求已满足'}}</text><view class="link small {{canUndo?'':'disabled'}}" bindtap="undo">撤销试加</view></view>
+          <view class="line split" bindtap="mine">只推荐已收集回路<view class="toggle {{calc.own?'on':''}}"></view></view>
+          <view class="small muted footnote">实际搭配受角色孔位与装备限制。</view>
+          <view class="line split" wx:for="{{calc.jewels}}" wx:key="key" bindtap="jewel" data-key="{{item.key}}">
+            <view class="body">{{item.title}}<view class="muted small">{{item.desc}}</view></view><text class="accent">＋ 试加</text>
+          </view>
+          <view wx:if="{{calc.lack&&!calc.jewels.length}}" class="empty">没有符合条件的回路。</view>
+        </block>
+      </block>
+    </view>
+  </block>
+
+  <view wx:if="{{!blocked && !verifying}}" class="dock row">
+    <view class="tab {{mainTab===item.panel?'active':''}}" bindtap="navigate" data-to="{{item.panel}}" wx:for="{{nav}}" wx:key="panel">
+      <view class="icon i-{{item.icon}}"></view>
+      <text>{{item.label}}</text>
+    </view>
+  </view>
+  <view wx:if="{{busy}}" class="busy"><view class="rose"></view></view>
+</view>

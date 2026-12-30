@@ -1,0 +1,41 @@
+/* 桌面预览框。页面本身的样式由 app.wxss 和 index.wxss 编译生成。 */
+:root {--wx-rpx:.56px;color-scheme:light}
+* {box-sizing:border-box}
+html,body {margin:0;padding:0;height:100%;overflow:hidden}
+body {background:#e7e6e0;color:#20201e;font:16px/1.45 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;-webkit-text-size-adjust:100%}
+#wx-device {position:relative;transform:translateZ(0);width:100%;height:100%;background:#fff;overflow:hidden}
+#wx-viewport {position:absolute;inset:0;overflow-x:hidden;overflow-y:auto;scrollbar-width:none;overscroll-behavior-y:contain}
+page,view,scroll-view,picker,swiper,swiper-item,rich-text {display:block}
+page {min-height:100%}
+scroll-view {scrollbar-width:none;overscroll-behavior:contain}
+scroll-view::-webkit-scrollbar,#wx-viewport::-webkit-scrollbar {display:none}
+text {display:inline;white-space:pre-line}
+img {display:inline-block;width:320px;height:240px;object-fit:fill;overflow:hidden}
+button,input,textarea,select {appearance:none;outline:none;margin:0;border:0;padding:0;min-width:0;background:none;color:inherit;font:inherit}
+button {display:block;cursor:pointer;text-align:center}
+button:focus-visible,[tabindex]:focus-visible {outline:2px solid currentColor;outline-offset:2px}
+input,textarea {display:block;width:100%;height:1.4em}
+textarea {resize:none;height:5em}
+picker {position:relative}
+picker>select {position:absolute;inset:0;z-index:2;width:100%;height:100%;opacity:0;cursor:pointer;font-size:16px;color:#111;background:#fff}
+switch {display:inline-flex;align-items:center;width:48px;height:28px;padding:2px;background:#ccc;border-radius:99px;cursor:pointer;vertical-align:middle}
+switch::after {content:"";display:block;width:24px;height:24px;background:white;border-radius:50%;box-shadow:0 1px 4px #1112;transition:transform .15s}
+switch[aria-checked=true] {background:var(--wx-color,#07c160)}
+switch[aria-checked=true]::after {transform:translateX(20px)}
+[data-wx-tap] {cursor:pointer;-webkit-tap-highlight-color:#0001;touch-action:manipulation}
+[hidden] {display:none!important}
+#wx-overlay,#wx-toast {position:absolute;z-index:2147483646;font:16px/1.5 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif}
+#wx-overlay {inset:0;display:grid;place-items:center;background:rgba(16,16,13,.48)}
+#wx-overlay:empty {display:none}
+#wx-toast {left:50%;top:50%;width:max-content;max-width:80%;transform:translate(-50%,-50%);background:#242622e8;color:#fff;padding:12px 18px;border-radius:8px;font-size:14px;text-align:center;pointer-events:none}
+#wx-overlay .wx-dialog {width:80%;max-width:420px;overflow:auto;background:#fffefa;text-align:center;padding:25px 0 0;border-radius:12px;color:#21211e;max-height:90%;box-shadow:0 5px 35px #21190d26}
+#wx-overlay .wx-title {margin:0 20px 10px;font-size:17px;font-weight:600}
+#wx-overlay .wx-detail {margin:0 20px;font-size:15px;line-height:1.65;color:#625f59;white-space:pre-wrap;overflow-wrap:anywhere}
+#wx-overlay .wx-field {display:block;width:calc(100% - 40px);margin:10px auto 0;border-radius:4px;padding:8px 10px;height:42px;background:#f2f1ec;text-align:left}
+#wx-overlay .wx-actions {display:flex;margin-top:22px}
+#wx-overlay .wx-button {flex:1;width:100%;font-size:16px;background:#fffefa;color:#21211e;line-height:1.4;padding:14px;border-radius:0;border-top:1px solid #ebeae5}
+#wx-overlay .wx-button + .wx-button {border-left:1px solid #ebeae5}
+#wx-overlay .wx-button:hover {background:#f6f5ee}
+#wx-overlay .wx-sheet {align-self:end;width:100%;background:#efeee9;border-radius:12px 12px 0 0;overflow:auto;max-height:90%;padding-bottom:env(safe-area-inset-bottom,0px)}
+#wx-overlay .wx-sheet .wx-button:last-child {margin-top:7px}
+#wx-overlay .wx-error {white-space:pre-wrap;padding:20px;color:#882f23;font-size:13px;background:white}

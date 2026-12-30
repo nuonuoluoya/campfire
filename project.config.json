@@ -1,0 +1,17 @@
+{
+  "description": "像素罗盘 · 个人游玩进度与备忘手记",
+  "compileType": "miniprogram",
+  "miniprogramRoot": "miniprogram/",
+  "cloudfunctionRoot": "cloudfunctions/",
+  "projectname": "像素罗盘",
+  "appid": "wxb47eab4b19b12592",
+  "setting": {
+    "es6": true,
+    "enhance": true,
+    "postcss": true,
+    "urlCheck": true,
+    "minified": true,
+    "minifyWXSS": true,
+    "minifyWXML": true
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "pages": ["pages/desk/index"],
+  "resizable": true,
+  "window": {
+    "navigationStyle": "custom",
+    "navigationBarTitleText": "像素罗盘",
+    "navigationBarTextStyle": "black",
+    "backgroundColor": "#fbf8f1"
+  },
+  "sitemapLocation": "sitemap.json",
+  "lazyCodeLoading": "requiredComponents"
+}
