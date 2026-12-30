@@ -7,9 +7,9 @@ const backend = apiBase || cloudEnv
 const { clone, pad, count, pct, pctText, matches } = book
 const tab = (panel, label, icon) => ({panel,label,icon})
 const shelfTabs = [tab('shelf','世界','Globe'),tab('trail','足迹','Route'),tab('settings','我的','Feather')]
-const guideTabs = [tab('route','路标','Signpost'),tab('collection','收集','BookOpen'),tab('diary','手记','NotebookPen'),tab('saves','存档','Save')]
-const parent = {list:'collection',toc:'route',find:'route',audit:'route',magic:'collection',info:'saves'}
-const titles = {trail:'旅途足迹',settings:'我的行囊',toc:'章节目录',find:'查找本册',audit:'离章复查',magic:'回路试配',info:'版本与出处',list:'收集手册'}
+const guideTabs = [tab('route','路标','Signpost'),tab('collection','收集','BookOpen'),tab('saves','存档','Save')]
+const parent = {list:'collection',toc:'route',find:'route',audit:'collection',magic:'collection',info:'saves'}
+const titles = {trail:'旅途足迹',settings:'我的行囊',toc:'章节目录',find:'查找本册',audit:'分支复查',magic:'回路试配',info:'版本与出处',list:'收集手册'}
 const toast = title=>wx.showToast({title,icon:'none',duration:2000})
 const dataset = e=>e.currentTarget.dataset
 const stamp = t=>{
@@ -20,6 +20,8 @@ const confirm = (title,content,confirmText,done)=>wx.showModal({ title,content,c
   success:res=>{ if(res.confirm) done() } })
 const top = ()=>wx.pageScrollTo({scrollTop:0,duration:0})
 const prefsKey='journey:settings:1'
+// 兼容旧档中已经达成的全册进度。显式取消通关后，即使路标全勾也留在进行中。
+const isCleared=(flag,n,total)=>flag===undefined ? total>0 && n>=total : flag===true
 
 function layout(size) {
   const w=wx.getWindowInfo ? wx.getWindowInfo() : wx.getSystemInfoSync()
@@ -37,7 +39,7 @@ Page({
     series:0,genre:0,order:0,orders:['最近游玩','默认顺序','按名称'],offset:0,
     status:'',busy:false,blocked:false,cloud:!!backend,slot:1,dark:false,large:false,compact:false,
     theme:'red',guide:null,conflict:false,taskFilters:['全部','必做','值得做','易错过'],
-    taskFilter:0,pending:false,focus:false,expanded:'',q:'',region:0,listPending:false,fold:-1,
+    taskFilter:0,pending:false,expanded:'',q:'',region:0,listPending:false,fold:-1,
     options:[1,2,3]
   },
   onLoad() {
@@ -67,19 +69,43 @@ Page({
     this.setData(next)
     if(updateDirectory) this.render()
   },
-  onUnload() { this.closed=true; if(this.unsubscribe) this.unsubscribe() },
+  onUnload() {
+    this.closed=true
+    clearTimeout(this.pollTimer)
+    if(this.unsubscribe) this.unsubscribe()
+  },
   onHide(){
+    clearTimeout(this.pollTimer)
+    this.hidden=true
     if(this.authorized) this.setData({verifying:true})
     vault.flush()
   },
   async onShow(){
-    if(this.data.verifying){
-      await vault.recheckAccess()
-      if(this.closed) return
+    if(!this.hidden) return
+    this.hidden=false
+    const visit=this.visit=(this.visit||0)+1
+    await this.refresh(true)
+    if(!this.closed && !this.hidden && visit===this.visit){
       this.setData({verifying:false})
-      if(this.data.home && this.authorized) await this.refreshLibrary()
+      this.schedulePoll()
     }
-    return vault.flush()
+  },
+  schedulePoll(){
+    clearTimeout(this.pollTimer)
+    if(!backend || this.hidden || this.closed || this.data.blocked) return
+    this.pollTimer=setTimeout(async()=>{
+      if(!this.data.busy) await this.refresh(false,true)
+      this.schedulePoll()
+    },30000)
+  },
+  async refresh(renew=false,poll=false){
+    if(!backend || this.closed || this.hidden) return
+    await vault.sync(renew,poll)
+    if(this.closed || this.hidden || this.data.blocked) return
+    const granted=apiBase && !this.authorized && vault.fullAccess()
+    if(granted) this.authorized=true
+    if(granted || (!poll && this.data.home && this.authorized)) await this.refreshLibrary()
+    else if(this.data.home) this.shelf()
   },
   async start(){
     if(this.data.busy) return
@@ -87,7 +113,15 @@ Page({
     this.catalog=library.local()
     this.setData({busy:true,blocked:false,notice:''})
     this.shelf()
-    const ok=await vault.init(backend,this.data.slot)
+    const ok=await vault.init(backend,this.data.slot,{
+      current:()=>!this.closed && this.b,
+      apply:pack=>this.applyPack(pack),
+      reconnect:()=>{
+        if(this.hidden || this.closed || this.data.busy) return
+        if(this.data.blocked) this.start()
+        else this.refresh(true)
+      }
+    })
     if(this.closed) return
     if(ok && apiBase){
       this.authorized=vault.fullAccess()
@@ -97,6 +131,7 @@ Page({
     }
     this.setData({busy:false,blocked:!ok||this.data.blocked,status:vault.status()})
     this.shelf()
+    this.schedulePoll()
   },
   async refreshLibrary(){
     if(!this.authorized) return
@@ -143,7 +178,8 @@ Page({
       return {id:m.id,title:m.title,theme:m.theme,tag:m.tag,chapters:m.chapters,steps:m.steps,total:m.total,
         genre:m.genre||'', series:m.series||'',suffix:m.id==='first'?'the 1st':m.id==='second'?'the 2nd':'',
         hit:matches([m.title,m.tag,m.id,m.genre,m.series,...(m.aliases||[])].join(' '),query),
-        extra:i>=3,serial:['壹','贰','叁'][i]||String(i+1),started:!!save,pct:pct(n,m.total),done:n>=m.total,
+        extra:i>=3,serial:['壹','贰','叁'][i]||String(i+1),started:!!save,pct:pct(n,m.total),
+        done:!!save && isCleared(save.cleared,n,save.total),
         count:n,updated:save?save.updated:0,stamp:save?stamp(save.updated):'',at:save?save.at+1:1}
     })
     const played=rows.filter(m=>m.started).sort((a,b)=>b.updated-a.updated)
@@ -185,21 +221,21 @@ Page({
     if(!meta) return
     this.setData({busy:true})
     try{
-      const read=apiBase ? library.accountBook(meta,vault.readLibrary) : library.load(id)
-      const [d,pack]=await Promise.all([read,vault.open(id)])
+      const d=await (apiBase ? library.accountBook(meta,vault.readLibrary) : library.load(id))
       if(this.closed || this.data.blocked || !this.catalog.some(m=>m.id===id && m.rev===meta.rev)) return
       const b=book.indexBook(d)
-      const s=pack ? book.clean(b,pack.state) : book.fresh()
+      b.ending=tools.endingKey(meta)
+      const pack=await vault.open(id,b)
+      if(this.closed || this.data.blocked || !this.catalog.some(m=>m.id===id && m.rev===meta.rev)) return
       this.b=b
-      this.s=s
-      this.companion=pack && pack.companion
-      this.snapshots=pack ? pack.snapshots.map(x=>({...x,state:book.clean(b,x.state)})) : []
+      this.applyPack(pack)
       this.origin=this.data.panel
-      this.setData({guide:{id,title:d.title,magic:!!(b.magic&&b.quartz),audit:!!tools.limits[id]},
-        theme:meta.theme,taskFilter:0,focus:false,pending:false,
+      this.setData({guide:{id,title:d.title,magic:!!(b.magic&&b.quartz),branchReview:tools.hasBranchReview(id)},
+        theme:meta.theme,taskFilter:0,pending:false,
         conflict:vault.conflicts().includes(id),listPending:false,resuming:!!pack})
       if(!pack && !this.save()) throw Error('未能创建进度，请检查本机空间')
       this.switchTo('route')
+      if(vault.list().some(m=>m.id===id && m.deferred)) await this.refresh()
     }catch(err){
       this.b=null
       if(this.authorized) this.setData({notice:'刷新书库'})
@@ -207,20 +243,41 @@ Page({
     }
     finally { this.setData({busy:false}) }
   },
-  save(){
+  applyPack(pack){
+    const b=this.b
+    if(pack){
+      book.clean(b,pack.state)
+      pack.snapshots.forEach(x=>book.clean(b,x.state))
+    }
+    const moved=this.s && (this.s.at!==(pack ? pack.state.at : 0) || this.s.high!==(pack ? pack.state.high : 0))
+    const {state=book.fresh(),snapshots=[],...extra}=pack||{}
+    if(!pack) state.cleared=false
+    else if(state.cleared===undefined && count(b.tasks,state)===b.tasks.length) state.cleared=true
+    this.s=state
+    this.snapshots=snapshots
+    this.extra=extra
+    if(this.data.home) return
+    if(moved){
+      const c=b.steps[state.at].c
+      this.pageNo=0
+      this.setData({fold:c,auditC:c,region:0,expanded:'',resuming:false})
+    }
+    this.render()
+    if(moved && this.data.panel==='route') top()
+  },
+  save(replacing=false){
     const {b,s,snapshots}=this
-    const body={state:s,snapshots}
-    if(this.companion) body.companion=this.companion
-    const ok=vault.save(b.id,body,{at:s.at,count:count(b.tasks,s),total:b.tasks.length})
+    const body={state:s,snapshots,...this.extra}
+    const ok=vault.save(b.id,body,{at:s.at,count:count(b.tasks,s),total:b.tasks.length},replacing)
     if(!ok) toast(vault.status()+'，修改未保存')
     return ok
   },
-  change(apply){
+  change(apply,replacing=false){
     const old=this.s, oldCopies=this.snapshots
     this.s=clone(old)
     this.snapshots=oldCopies.slice()
     apply(this.s)
-    if(this.save()) return true
+    if(this.save(replacing)) return true
     this.s=old
     this.snapshots=oldCopies
     return false
@@ -239,13 +296,13 @@ Page({
     if(panel==='list') this.returnTo='collection'
     if(home) {
       if(this.b) vault.flush()
-      this.b=this.s=this.snapshots=this.companion=null
+      this.b=this.s=this.snapshots=this.extra=null
       this.limit=12
     }
     const mainTab=parent[panel]||panel
     const extra={panel,mainTab,home,nav:home?shelfTabs:guideTabs,
       header:titles[panel]||(home?'像素罗盘':this.b.title),expanded:'',q:'',region:0}
-    if(home) Object.assign(extra,{theme:'red',guide:null,conflict:false,offset:0,fold:-1,notes:[],myNote:'',copies:[],stats:[],rows:[],results:[],chapters:[],places:[],groups:[],gaps:[],forks:[],calc:null,reminder:'',
+    if(home) Object.assign(extra,{theme:'red',guide:null,conflict:false,offset:0,fold:-1,legacyNotes:false,copies:[],backups:[],rows:[],results:[],chapters:[],places:[],groups:[],gaps:[],forks:[],calc:null,reminder:'',
       chap:'',stepTitle:'',tip:'',tocAnchor:'',scope:'',version:'',sources:[],groupTitle:'',groupNote:'',regions:[]})
     if(panel==='toc' || (panel==='route' && this.data.wide)) extra.fold=this.b.steps[this.s.at].c
     if(panel==='audit') extra.auditC=this.b.steps[this.s.at].c
@@ -260,40 +317,41 @@ Page({
     const {b,s}=this
     const step=b.steps[s.at], chapter=b.chapters[step.c], high=b.steps[s.high].c
     const checked=count(b.tasks,s), total=b.tasks.length, progress=pct(checked,total)
-    const view={checked,total,progress,progressLabel:pctText(progress),chap:chapter.title,
-      stepTitle:step.title,at:s.at,stepNo:pad(step.j+1),stepCount:pad(chapter.steps.length),high}
+    const view={checked,total,progress,progressLabel:pctText(progress),cleared:isCleared(s.cleared,checked,total),chap:chapter.title,
+      stepTitle:step.title,at:s.at,high}
     const done=r=>!!s.done[r.key]
-    const {panel,wide,focus,pending,taskFilter,fold,listPending,q,region}=this.data
+    const {panel,wide,pending,taskFilter,fold,listPending,q,region}=this.data
     const sidebar=wide && panel==='route'
-    if(sidebar || panel==='toc' || panel==='diary'){
+    if(panel==='collection' || panel==='saves'){
+      const groups=b.groups.map(g=>({k:g.k,title:g.title,n:count(g.rows,s),total:g.rows.length,
+        avail:g.rows.filter(r=>r.c<=high).length}))
+      view.itemCount=groups.reduce((n,g)=>n+g.n,0)
+      view.items=groups.reduce((n,g)=>n+g.total,0)
+      view.fullCollection=view.items>0 && view.itemCount===view.items
+      if(panel==='collection'){
+        view.groups=groups
+        view.collectionProgress=pct(view.itemCount,view.items)
+        view.collectionProgressLabel=pctText(view.collectionProgress)
+      }
+    }
+    if(sidebar || panel==='toc'){
       view.chapters=book.passport(b,s)
       view.earned=view.chapters.filter(ch=>ch.complete).length
-      if(panel!=='diary') view.places=fold===-1 ? [] : b.chapters[fold].steps.map(st=>({
+      view.places=fold===-1 ? [] : b.chapters[fold].steps.map(st=>({
         n:st.n,number:pad(st.j+1),title:st.n>s.high?'未翻阅':st.title,lock:st.n>s.high,nDone:count(st.tasks,s),total:st.tasks.length
       }))
     }
     if(panel==='route'){
       const types=['','must','get','urgent']
       const filtered=step.rows.filter(r=>(!taskFilter || (taskFilter===3 ? r.urgent : r.type===types[taskFilter])) &&
-        (!(focus||pending)||!done(r)))
+        (!pending||!done(r)))
       const next=step.tasks.find(r=>!done(r)&&r.urgent)||step.tasks.find(r=>!done(r))
-      Object.assign(view,{currentChapter:step.c,tip:step.tip,rows:(focus?filtered.slice(0,1):filtered).map(r=>({...r,done:done(r)})),
+      Object.assign(view,{currentChapter:step.c,tip:step.tip,rows:filtered.map(r=>({...r,done:done(r),ending:r.key===b.ending})),
         tocAnchor:sidebar && fold!==-1 ? (fold===step.c && step.j>4?'step-'+s.at:'chapter-'+fold) : '',
         reminder:next?next.title:'本步已核对',
         stepDone:count(step.tasks,s),stepTotal:step.tasks.length,
         last:s.at===b.steps.length-1,chapterEnd:step.j===chapter.steps.length-1,
-        myNote:s.notes[s.at]||'',missed:b.all.filter(r=>r.n<=s.high&&r.urgent&&!done(r)).length})
-    }else if(panel==='diary'){
-      view.myNote=s.notes[s.at]||''
-      view.notes=Object.keys(s.notes).filter(n=>+n!==s.at&&+n<=s.high).reverse().map(n=>({
-        n,title:b.steps[n].title,note:s.notes[n]}))
-    }else if(panel==='collection'){
-      view.groups=b.groups.map(g=>({k:g.k,title:g.title,n:count(g.rows,s),total:g.rows.length,
-        avail:g.rows.filter(r=>r.c<=high).length}))
-      view.itemCount=view.groups.reduce((n,g)=>n+g.n,0)
-      view.items=view.groups.reduce((n,g)=>n+g.total,0)
-      view.collectionProgress=pct(view.itemCount,view.items)
-      view.collectionProgressLabel=pctText(view.collectionProgress)
+        missed:b.all.filter(r=>r.n<=s.high&&r.urgent&&!done(r)).length})
     }else if(panel==='list' || panel==='find'){
       let list=[]
       if(panel==='list'){
@@ -315,18 +373,19 @@ Page({
       view.pageNumber=this.pageNo+1
       view.results=list.slice(this.pageNo*size,(this.pageNo+1)*size).map(r=>{
         const source=r.n!=null ? b.steps[r.n].title : b.chapters[r.c].title
-        return {...r,done:done(r),source,more:r.more || (panel==='list'?source:'')}
+        return {...r,done:done(r),ending:r.key===b.ending,source,more:r.more || (panel==='list'?source:'')}
       })
     }else if(panel==='audit'){
       const c=this.data.auditC
       view.regions=b.chapters.slice(0,high+1).map(ch=>ch.title)
-      view.stats=tools.audit(b,s,c)
       view.gaps=b.all.filter(r=>r.c===c&&r.n<=s.high&&r.type!=='skip'&&!done(r))
         .sort((a,b)=>Number(b.urgent)-Number(a.urgent)).map(r=>({...r,source:b.steps[r.n].title}))
       view.forks=b.all.filter(r=>r.n<=s.high && (r.cat==='分档'||/「.+」档/.test(r.title)))
         .map(r=>({key:r.key,n:r.n,title:r.title,source:b.steps[r.n].title}))
     }else if(panel==='saves'){
+      view.legacyNotes=Object.keys(s.notes).length>0
       view.copies=this.snapshots.map(x=>({id:x.stamp,name:x.name,stamp:stamp(x.stamp),title:b.steps[x.state.at].title}))
+      view.backups=vault.backups(b.id).map(x=>({id:x.stamp,stamp:stamp(x.stamp),label:x.side==='cloud'?'云端':'本机'}))
     }else if(panel==='info'){
       Object.assign(view,{scope:b.scope,version:b.version,sources:b.sources.map((v,i)=>({i,name:v[0],note:v[2]}))})
     }else if(panel==='magic'){
@@ -343,7 +402,9 @@ Page({
   jump(e){
     const n=+dataset(e).n
     if(!this.b.steps[n]) return
+    const previous=this.s
     const go=()=>{
+      if(previous!==this.s) return toast('进度已更新，请重新确认')
       if(this.change(s=>{s.at=n;s.high=Math.max(n,s.high)})){
         this.setData({taskFilter:0,resuming:false})
         this.switchTo('route')
@@ -360,8 +421,17 @@ Page({
     this.setData({[key]:!this.data[key],expanded:''})
     this.render()
   },
-  resetFilters(){ this.setData({focus:false,pending:false,taskFilter:0}); this.render() },
+  resetFilters(){ this.setData({pending:false,taskFilter:0}); this.render() },
   details(e){ const k=dataset(e).key; this.setData({expanded:this.data.expanded===k?'':k}) },
+  toggleClear(){
+    const previous=this.s,cleared=this.data.cleared
+    confirm(cleared?'取消通关标记？':'标记为已通关？',
+      cleared?'本册将回到「进行中」，保留所有勾选和存档。':'本册将归入「已完成」，路标和收集进度保持不变。',
+      cleared?'取消标记':'标记通关',()=>{
+        if(this.closed || this.s!==previous) return toast('进度已更新，请重新确认')
+        if(this.change(s=>{s.cleared=!cleared})) this.render()
+      })
+  },
   mark(e){
     this.setData({resuming:false})
     const k=dataset(e).key,r=this.b.byKey[k]
@@ -369,8 +439,12 @@ Page({
     const ok=this.change(s=>{
       if(s.done[k]) delete s.done[k]
       else s.done[k]=true
+      if(k===this.b.ending) s.cleared=!!s.done[k]
     })
-    if(ok && r.n!=null && r.type!=='skip' && this.s.done[k] && book.passport(this.b,this.s)[ch.c].complete)
+    if(ok && k===this.b.ending) toast(this.s.cleared?'已标记通关':'已取消通关标记')
+    else if(ok && r.n==null && this.s.done[k] && this.b.groups.every(g=>g.rows.every(row=>this.s.done[row.key])))
+      toast('达成成就 · 全收集')
+    else if(ok && r.n!=null && r.type!=='skip' && this.s.done[k] && book.passport(this.b,this.s)[ch.c].complete)
       toast('已盖章 · '+ch.title)
     this.render()
   },
@@ -378,18 +452,7 @@ Page({
   query(e){this.pageNo=0;this.setData({q:e.detail.value,expanded:''});this.render()},
   region(e){this.pageNo=0;this.setData({region:+e.detail.value});this.render()},
   flip(e){this.pageNo+=+dataset(e).d;this.render();top()},
-  note(e){
-    const val=e.detail.value
-    if(!this.change(s=>{ if(val.trim()) s.notes[s.at]=val; else delete s.notes[s.at] })) this.render()
-  },
   auditChapter(e){this.setData({auditC:+e.detail.value});this.render()},
-  stat(e){
-    const k=dataset(e).k
-    const value=e.detail.value.replace(/\D/g,'').slice(0,5)
-    this.change(s=>{if(value) s.stats[k]=value;else delete s.stats[k]})
-    this.render()
-    return value
-  },
   pickSpell(e){this.spell=+e.detail.value;this.render()},
   element(e){
     const value=e.detail.value.replace(/\D/g,'').slice(0,3)
@@ -409,16 +472,20 @@ Page({
   snapshot(){
     if(this.snapshots.length>=3) return toast('请先删除一份分支存档')
     const title=this.b.steps[this.s.at].title
+    const previous=this.s
     wx.showModal({title:'留下分支存档',editable:true,placeholderText:title,confirmText:'保存',confirmColor:'#883e2e',
       success:res=>{
         if(!res.confirm) return
+        if(previous!==this.s) return toast('进度已更新，请重新确认')
         const name=(res.content||'').trim().slice(0,80)||title.slice(0,80)
         if(this.change(s=>this.snapshots.unshift({name,stamp:Date.now(),state:clone(s)}))) this.render()
       }})
   },
   removeCopy(e){
-    const i=+dataset(e).i
-    confirm('删除分支存档','将删除「'+this.snapshots[i].name+'」，当前进度不受影响。','删除',()=>{
+    const snap=this.snapshots[+dataset(e).i]
+    confirm('删除分支存档','将删除「'+snap.name+'」，当前进度不受影响。','删除',()=>{
+      const i=this.snapshots ? this.snapshots.indexOf(snap) : -1
+      if(i<0) return toast('分支已更新，请重新确认')
       this.change(()=>this.snapshots.splice(i,1))
       this.render()
     })
@@ -426,6 +493,7 @@ Page({
   restore(e){
     const snap=this.snapshots[+dataset(e).i]
     wx.showActionSheet({itemList:['恢复此分支','保留已收集物品，再恢复'],success:res=>{
+      if(!this.snapshots || !this.snapshots.includes(snap)) return toast('分支已更新，请重新确认')
       const dest=clone(snap.state)
       if(res.tapIndex===1){
         Object.keys(this.s.done).filter(k=>k.startsWith('b')).forEach(k=>{dest.done[k]=true})
@@ -436,22 +504,26 @@ Page({
   },
   replace(dest,title){
     const room=this.snapshots.length<3
+    const previous=this.s
     confirm(title,'将替换当前进度。'+(room?'替换前会自动备份当前进度。':'分支位已满，当前进度不会备份。'),'确认替换',()=>{
+      if(previous!==this.s) return toast('进度已更新，请重新确认')
       if(this.change(s=>{
         if(room) this.snapshots.unshift({name:'替换前备份',stamp:Date.now(),state:s})
         this.s=dest
-      })){
-        this.setData({taskFilter:0,pending:false,focus:false,resuming:false})
+      },true)){
+        this.setData({taskFilter:0,pending:false,resuming:false})
         this.switchTo('route')
       }
     })
   },
   importFile(){
     if(!wx.chooseMessageFile) return toast('当前客户端不支持选取文件')
+    const previous=this.s
     wx.chooseMessageFile({count:1,type:'file',extension:['json'],success:res=>{
       const file=res.tempFiles[0]
-      if(!file || file.size>4000000) return toast('不是可用的手记文件')
+      if(!file || file.size>4000000) return toast('不是可用的存档文件')
       wx.getFileSystemManager().readFile({filePath:file.path,encoding:'utf8',success:r=>{
+        if(previous!==this.s) return toast('进度已更新，请重新确认')
         try { this.replace(book.imported(this.b,r.data),'导入这份进度？') }
         catch(err){toast(err instanceof SyntaxError?'文件格式不正确':err.message)}
       },fail:()=>toast('无法读取文件')})
@@ -468,22 +540,28 @@ Page({
     },fail:()=>toast('无法写入文件')})
   },
   async sync(){
-    await vault.flush()
-    if(this.data.home && this.authorized) await this.refreshLibrary()
-    toast(this.data.notice||vault.status())
+    await this.refresh()
+    if(!this.closed) toast(this.data.notice||vault.status())
   },
   resolve(e){
-    const side=dataset(e).side
-    confirm('选择保留的进度','将用'+(side==='cloud'?'云端':'本机')+'版本替换另一份存档及其分支，建议先导出本机进度。','确认',async()=>{
+    const side=dataset(e).side,b=this.b,previous=this.s
+    confirm('选择保留的进度','保留'+(side==='cloud'?'云端':'本机')+'进度和分支，另一份将备份到本机。','确认',async()=>{
+      if(this.b!==b || this.data.busy) return
+      if(previous!==this.s) return toast('进度已更新，请重新确认')
       this.setData({busy:true})
       try{
-        const pack=await vault.resolve(this.b.id,side)
-        this.s=pack ? book.clean(this.b,pack.state) : book.fresh()
-        this.companion=pack && pack.companion
-        this.snapshots=pack?pack.snapshots:[]
-        this.render()
+        await vault.resolve(b.id,side)
       }catch(err){ toast(err.message||'同步失败') }
-      finally{this.setData({busy:false})}
+      finally{if(!this.closed) this.setData({busy:false})}
+    })
+  },
+  recover(e){
+    const id=+dataset(e).id,b=this.b,previous=this.s
+    confirm('恢复同步备份','恢复这份进度及全部分支，当前版本会先备份到本机。','恢复',()=>{
+      if(this.b!==b || this.data.busy) return
+      if(previous!==this.s) return toast('进度已更新，请重新确认')
+      try{vault.recover(b.id,id)}
+      catch(err){toast(err.message||'恢复失败')}
     })
   },
   copyLink(e){wx.setClipboardData({data:this.b.sources[+dataset(e).i][1]})}

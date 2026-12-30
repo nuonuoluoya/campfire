@@ -15,7 +15,8 @@ function validState(s) {
       typeof s.notes[k] === 'string' && s.notes[k].length <= 4000) &&
     dict(s.stats) && Object.keys(s.stats).every(k => /^\d{1,7}:\d{1,7}$/.test(k) &&
       ['string', 'number'].includes(typeof s.stats[k]) && /^\d{1,5}$/.test(s.stats[k])) &&
-    Object.keys(s).every(k => ['at', 'high', 'done', 'notes', 'stats'].includes(k))
+    Object.keys(s).every(k => k === 'cleared' ? typeof s.cleared === 'boolean' :
+      ['at', 'high', 'done', 'notes', 'stats'].includes(k))
 }
 
 function validBody(b) {
@@ -26,8 +27,10 @@ function validBody(b) {
       (Number.isSafeInteger(v.stamp) || (typeof v.stamp === 'string' && v.stamp.length <= 100)))
 }
 
-function summary({ game, at, count, total, updated, rev }) {
-  return { id: game, at, count, total, updated, rev }
+function summary({ game, at, count, total, updated, rev, cleared }) {
+  const item = { id: game, at, count, total, updated, rev }
+  if (typeof cleared === 'boolean') item.cleared = cleared
+  return item
 }
 
 async function dispatch(store, owner, event) {
@@ -46,14 +49,17 @@ async function dispatch(store, owner, event) {
   const current = () => store.read(owner, id)
   if (op === 'get') {
     const row = await current()
-    return { ok: true, entry: row ? { ...summary(row), body: JSON.parse(row.payload) } : null }
+    if (!row) return { ok: true, entry: null }
+    const saved = JSON.parse(row.payload)
+    return { ok: true, entry: { ...summary({ ...row, cleared: saved.state.cleared }), body: saved } }
   }
   if (op !== 'save' || !int(rev) || !int(at) || !int(count) || !int(total) || count > total ||
       !validBody(body) || at !== body.state.at) return invalid
   // 按字符串整体替换，避免数据库对嵌套字典做局部更新，导致已取消的勾选复活。
   const payload = JSON.stringify(body)
   if (Buffer.byteLength(payload) > 384 * 1024) return invalid
-  const data = { at, count, total, payload, updated: Date.now(), rev: rev + 1 }
+  // 云数据库按字段更新。旧档未标记时写入 null，清除上次的通关标记。
+  const data = { at, count, total, payload, cleared: body.state.cleared ?? null, updated: Date.now(), rev: rev + 1 }
   const success = row => ({ ok: true, rev: row.rev, updated: row.updated })
   let failure
   if (rev === 0) {

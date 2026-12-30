@@ -1,5 +1,5 @@
 {
-  "description": "像素罗盘 · 个人游玩进度与备忘手记",
+  "description": "像素罗盘 · 游戏攻略与进度记录",
   "compileType": "miniprogram",
   "miniprogramRoot": "miniprogram/",
   "cloudfunctionRoot": "cloudfunctions/",

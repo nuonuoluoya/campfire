@@ -71,7 +71,7 @@
 .over {padding:23rpx 34rpx 0;width:80%}
 .over .h1 {margin:9rpx 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 /* 进度刻度与标题栏一起停留在纸页上沿 */
-.route-progress {position:sticky;z-index:12;background:var(--paper);margin:0 -32rpx 8rpx;padding:10rpx 34rpx 23rpx;border-bottom:1rpx solid var(--line)}
+.route-progress {position:sticky;z-index:12;background:var(--paper);margin:0 -32rpx 24rpx;padding:10rpx 34rpx 23rpx;border-bottom:1rpx solid var(--line)}
 .meter-caption {font-size:26rpx;font-weight:600;line-height:1.4;gap:11rpx;flex-wrap:wrap;font-variant-numeric:tabular-nums}
 .meter-count {color:var(--muted);font-size:24rpx;font-weight:400;font-variant-numeric:tabular-nums;white-space:nowrap}
 .meter-pct {color:var(--a);margin-left:auto;font-size:29rpx;font-weight:650;white-space:nowrap}
@@ -81,14 +81,20 @@
 .empty-fill:after {background:var(--paper);box-shadow:inset 0 0 0 3rpx var(--a)}
 .intro .meter-caption {margin-top:19rpx}
 .intro .meter {margin-bottom:6rpx}
+.milestones {margin-top:30rpx;gap:18rpx}
+.milestone {flex:1;min-width:0;gap:18rpx;padding:19rpx 24rpx;border:1rpx solid var(--line);border-radius:14rpx;line-height:1.4}
+.milestone .icon {color:var(--a);width:42rpx;height:42rpx}
+.milestone .small {margin-top:3rpx;font-variant-numeric:tabular-nums}
+.milestone:active {opacity:.65}
+.milestone.reached {background:var(--soft);color:var(--a);border-color:var(--a)}
+.milestone.complete-set,.collection-award {background:#b48a2312;color:var(--gold);border:1rpx solid var(--gold)}
+.milestone.complete-set .icon {color:var(--gold)}
+.collection-award {font-size:24rpx;font-weight:600;letter-spacing:.06em;padding:1rpx 12rpx;border-radius:7rpx}
 .eyebrow {color:var(--a);font-size:25rpx;letter-spacing:.07em;font-weight:600}
 .eyebrow.row {gap:8rpx}
 .eyebrow .icon {width:31rpx;height:31rpx}
-.tools {gap:0;margin-right:-13rpx}
 .tip {font-size:28rpx;margin:10rpx 0 24rpx}
 .large .tip {font-size:32rpx}
-.mynote {background:var(--soft);padding:18rpx;font-size:27rpx;margin-bottom:20rpx}
-.mynote text {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .tasks-bar {border-bottom:1rpx solid var(--line)}
 .tasks-bar .filter-row {gap:30rpx}
 .tasks-bar .filter {font-size:26rpx}
@@ -117,16 +123,7 @@
 .num {font-family:Georgia,serif;color:var(--gold);margin-right:12rpx}
 .step-list {background:var(--soft);padding:0 22rpx}
 .step-list .line:last-child {border:0}
-.notepaper {margin:26rpx 0 14rpx;padding:15rpx 12rpx;min-height:210rpx;background:repeating-linear-gradient(to bottom,transparent,transparent 58rpx,var(--line) 58rpx,var(--line) 60rpx) center 15rpx / 100% 60rpx;line-height:60rpx;width:100%;font-size:var(--body)}
-.stamps {display:flex;flex-wrap:wrap;padding-top:22rpx}
-.stamp {width:33.333%;text-align:center;font-size:24rpx;color:var(--muted);padding:22rpx 6rpx}
-.seal {width:88rpx;height:88rpx;border:3rpx dashed var(--line);display:flex;align-items:center;justify-content:center;margin:0 auto 15rpx;border-radius:18rpx;font-size:30rpx}
-.inked {color:var(--a)}
-.inked .seal {transform:rotate(-9deg);border:7rpx double var(--a)}
-.stat-row {display:flex;align-items:center;justify-content:space-between;margin:22rpx 0}
-.stat-row text,.stat-row input {width:22%;text-align:center}
-.stat-row text:first-child {width:32%;text-align:left}
-.stat-row input,.attr input {text-align:center;padding:0 5rpx;background:var(--soft);height:70rpx;border-radius:10rpx;color:var(--ink)}
+.attr input {text-align:center;padding:0 5rpx;background:var(--soft);height:70rpx;border-radius:10rpx;color:var(--ink)}
 .attr {text-align:center;width:12%;font-size:26rpx}
 .attr input {margin:12rpx 0;width:100%}
 
@@ -190,12 +187,14 @@
   .empty-fill:after {box-shadow:inset 0 0 0 2px var(--a)}
   .intro .meter-caption {margin-top:14px}
   .intro .meter {margin-bottom:5px}
-  .tools {gap:0;margin-right:0;flex:none}
+  .milestones {margin-top:20px;gap:12px}
+  .milestone {gap:12px;padding:12px 18px;border-width:1px;border-radius:9px}
+  .milestone .icon {width:26px;height:26px}
+  .collection-award {font-size:14px;padding:2px 9px;border-width:1px;border-radius:5px}
   .tip {font-size:16px;margin:8px 0 18px}
   .large .tip,.large .explain {font-size:18px}
   .recap {font-size:16px;padding:14px 16px;margin:12px 0;border-left-width:3px}
   .recap .split {margin-bottom:4px}
-  .mynote {padding:12px;font-size:16px;margin-bottom:12px}
   .tasks-bar,.task {border-bottom-width:1px}
   .tasks-bar .filter-row {gap:24px}
   .tasks-bar .filter {font-size:16px}
@@ -212,13 +211,7 @@
   .actions .btn {min-width:128px}
   .num {margin-right:5px}
   .step-list {padding:0 14px}
-  .notepaper {margin:17px 0 9px;padding:10px 8px;min-height:160px;background:repeating-linear-gradient(transparent,transparent 35px,var(--line) 35px,var(--line) 36px) center 10px / 100% 36px;line-height:36px}
-  .stamps {padding-top:12px}
-  .stamp {font-size:15px;padding:13px 4px}
-  .seal {width:52px;height:52px;border-width:2px;margin-bottom:10px;border-radius:11px;font-size:17px}
-  .inked .seal {border-width:4px}
-  .stat-row {margin:14px 0}
-  .stat-row input,.attr input {height:44px;padding:0 4px;border-radius:6px}
+  .attr input {height:44px;padding:0 4px;border-radius:6px}
   .attr {font-size:16px}
   .attr input {margin:8px 0}
 }
@@ -247,6 +240,7 @@
 .open-book .step-list .line.accent {background:var(--soft);box-shadow:inset 3px 0 var(--a)}
 .open-book .step-list text {white-space:nowrap;font-size:13px}
 .open-book .reading {min-width:0}
+.open-book .over {display:flex;align-items:center;height:100%;padding-top:0}
 /* 窗口缩小时，在微信送达 resize 事件前先让正文占满单栏。 */
 @media (max-width:959px) {
   .open-book .wrap {display:block}

@@ -188,6 +188,128 @@ test('云请求途中继续勾选，最新内容不会被旧回执覆盖', async
   assert.equal(v.status(), '已同步')
 })
 
+test('单册被拒不会阻塞其他册，出错的原档和待上传标记跨重启保留', async () => {
+  const h = fixture(), v = newVault()
+  await v.init('env')
+  const call = h.call.bind(h)
+  h.call = data => data.op === 'save' && data.id === 'first' ? { ok:false, code:'INVALID' } : call(data)
+  save(v, 'first', 1)
+  save(v, 'second', 2)
+  await v.flush()
+  assert.equal(v.status(), '云端存档格式有误')
+  assert.deepEqual([...h.db.docs.values()].map(x => x.game), ['second'])
+  await v.init('env')
+  assert.deepEqual(await v.open('first'), body(1))
+  h.call = call
+  await v.flush()
+  assert.equal(v.status(), '已同步')
+  assert.equal(h.db.docs.size, 2)
+})
+
+test('旧版离线存档无合并基线，断网选择本机后仍保留冲突，不会后台覆盖云端', async () => {
+  const h = fixture(), v = newVault()
+  const { profile } = await h.call({ op:'list' })
+  await h.call(payload(profile, 'first', 1))
+  const key = 'journey:2:env:' + profile + ':first'
+  const legacy = { id:'first', rev:1, dirty:true, updated:1, body:body(2), ...summary(2) }
+  h.storage.set(key, legacy)
+  await h.call(payload(profile, 'first', 3, 1))
+  await v.init('env')
+  await v.flush()
+  assert.deepEqual(h.storage.get(key), { ...legacy, conflict:2 })
+  h.after = data => { if (data.op === 'get') h.online = false }
+  await assert.rejects(v.resolve('first', 'local'))
+  h.after = null
+  h.online = true
+  await v.init('env')
+  await v.sync()
+  assert.deepEqual(v.conflicts(), ['first'])
+  assert.deepEqual(await v.open('first'), body(2))
+  assert.deepEqual((await h.call({ op:'get', id:'first', profile })).entry.body, body(3))
+  assert.deepEqual(await v.resolve('first', 'local'), body(2))
+  assert.equal(v.backups('first').length, 1)
+  assert.deepEqual(v.conflicts(), [])
+  assert.deepEqual((await h.call({ op:'get', id:'first', profile })).entry.body, body(2))
+  assert.deepEqual([...h.storage.values()].find(x => !x.id).body, body(3))
+  h.user = 'b'
+  await v.init('env')
+  assert.deepEqual(v.backups('first'), [])
+})
+
+test('备份空间不足时两种手动选择均中止，不丢进度和分支', async () => {
+  const h = fixture(), v = newVault()
+  const { profile } = await h.call({ op:'list' })
+  await v.init('env')
+  save(v, 'first', 2)
+  await h.call(payload(profile, 'first', 1))
+  await v.flush()
+  h.capacity = 1
+  for (const side of ['cloud', 'local']) {
+    await assert.rejects(v.resolve('first', side), /备份空间不足/)
+    assert.deepEqual(v.conflicts(), ['first'])
+    assert.deepEqual(await v.open('first'), body(2))
+    assert.deepEqual((await h.call({ op:'get', id:'first', profile })).entry.body, body(1))
+  }
+})
+
+test('云端记录消失时先保护本机，确认清空后仍能从同步备份恢复', async () => {
+  const h = fixture(), v = newVault()
+  const book = require('../miniprogram/lib/book')
+  const b = book.indexBook(require('../miniprogram/data/yijian'))
+  const initial = { state:book.fresh(), snapshots:[{ name:'之前', stamp:123, state:book.fresh() }] }
+  initial.state.notes[0] = '保留这条笔记'
+  let shown
+  await v.init('env', 1, { current:()=>b, apply:data=>{ shown=data } })
+  assert.ok(v.save(b.id, initial, { at:0, count:0, total:b.tasks.length }))
+  await v.flush()
+  h.db.docs.clear()
+  await v.sync()
+  assert.deepEqual(v.conflicts(), [b.id])
+  assert.deepEqual(await v.open(b.id), initial)
+  await v.resolve(b.id, 'cloud')
+  assert.equal(shown, null)
+  v.recover(b.id, v.backups(b.id)[0].stamp)
+  assert.deepEqual(shown, initial)
+  await v.flush()
+  assert.deepEqual(await v.open(b.id), initial)
+})
+
+test('损坏的旧缓存原键不变，其他册照常使用', async () => {
+  const h = fixture(), v = newVault()
+  const { profile } = await h.call({ op:'list' })
+  const key = 'journey:2:env:' + profile + ':first'
+  h.storage.set(key, { id:'first', dirty:true, body:{ legacy:true } })
+  assert.equal(await v.init('env'), true)
+  await assert.rejects(v.open('first'), /本机存档读取失败/)
+  save(v, 'second', 2)
+  await v.flush()
+  assert.deepEqual(await v.open('second'), body(2))
+  assert.deepEqual(h.storage.get(key), { id:'first', dirty:true, body:{ legacy:true } })
+})
+
+test('旧回执丢失后用户又取消勾选，不从过期基线把该项勾回去', async () => {
+  const h = fixture(), v = newVault()
+  const book = require('../miniprogram/lib/book')
+  const b = book.indexBook(require('../miniprogram/data/yijian'))
+  const zero = { state:book.fresh(), snapshots:[] }
+  const one = structuredClone(zero)
+  one.state.done['r0-0'] = true
+  const saveBody = data => assert.ok(v.save(b.id, data, {
+    at:0, count:book.count(b.tasks,data.state), total:b.tasks.length
+  }))
+  await v.init('env', 1, { current:()=>b, apply:()=>assert.fail('不可覆盖当前取消操作') })
+  saveBody(zero)
+  await v.flush()
+  h.after = data => { if (data.op === 'save') throw Error('回执丢失') }
+  saveBody(one)
+  await v.flush()
+  h.after = null
+  saveBody(zero)
+  await v.flush()
+  assert.deepEqual(await v.open(b.id), zero)
+  assert.deepEqual(v.conflicts(), [b.id])
+})
+
 test('两台设备并发首存及后续更新发生冲突，用户可明确选取一份', async () => {
   const h = fixture()
   const v = newVault()

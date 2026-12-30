@@ -11,7 +11,7 @@ module.exports = async function handle(db, context, event) {
     async list(owner, after, size) {
       const filter = after ? { owner, game: db.command.gt(after) } : { owner }
       const { data } = await table.where(filter).orderBy('game', 'asc').limit(size)
-        .field({ game: true, at: true, count: true, total: true, updated: true, rev: true }).get()
+        .field({ game: true, at: true, count: true, total: true, updated: true, rev: true, cleared: true }).get()
       return data
     },
     async read(owner, game) {

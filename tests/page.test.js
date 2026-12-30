@@ -150,12 +150,12 @@ test('路标和搜索只显示原有补充说明，收集列表保留所属章�
   assert.equal(p.data.results[0].more, p.b.chapters[0].title)
 })
 
-test('iPad 横竖屏和分屏切换保留勾选、筛选、专注与展开状态，不改写存档', async t => {
+test('iPad 横竖屏和分屏切换保留勾选、未完成筛选与展开状态，不改写存档', async t => {
   const { page: p, api, open, mark } = await launch(t)
   await open('yijian')
   mark('r0-2')
   p.taskFilter(event({ i: 2 }))
-  p.toggle(event({ key: 'focus' }))
+  p.toggle(event({ key: 'pending' }))
   p.details(event({ key: 'r0-0' }))
   const saved = structuredClone(api.storage)
   for (const [windowWidth, windowHeight, wide] of [
@@ -166,7 +166,7 @@ test('iPad 横竖屏和分屏切换保留勾选、筛选、专注与展开状态
     assert.equal(p.data.panel, 'route')
     assert.equal(p.data.checked, 1)
     assert.equal(p.data.taskFilter, 2)
-    assert.equal(p.data.focus, true)
+    assert.equal(p.data.pending, true)
     assert.equal(p.data.expanded, 'r0-0')
     assert.deepEqual(api.storage, saved)
   }
@@ -206,20 +206,22 @@ test('iPad 横屏目录隐藏未读内容，确认跳章后定位，退出时清
   assert.equal(p.data.places[0].n, next)
 })
 
-test('筛选、专注和跨章不改变全册进度，本步项数随步骤更新', async t => {
+test('未完成筛选显示全部未勾选项，按类型筛选和跨章不改变全册进度', async t => {
   const { page: p, open, mark, jump } = await launch(t)
   await open('yijian')
   const progress = () => [p.data.progress, p.data.stepDone, p.data.stepTotal]
   mark('r0-1') // 可跳过
   assert.deepEqual(progress(), [0, 0, 2])
   assert.equal(p.data.progressLabel, '0%')
+  p.toggle(event({ key: 'pending' }))
+  assert.deepEqual(p.data.rows.map(r => r.key), ['r0-0', 'r0-2'])
   mark('r0-2')
   p.taskFilter(event({ i: 1 }))
-  p.toggle(event({ key: 'focus' }))
   assert.equal(p.data.rows.length, 0)
   assert.deepEqual(progress(), [100 / 228, 1, 2])
   assert.equal(p.data.progressLabel, '0.44%')
   p.resetFilters()
+  assert.deepEqual(p.data.rows.map(r => r.key), ['r0-0', 'r0-1', 'r0-2'])
   mark('r0-0')
   assert.deepEqual(progress(), [200 / 228, 2, 2])
   mark('r0-0')
@@ -253,7 +255,7 @@ test('导入接近完成的存档，补齐最后一项才显示 100%', async t =
 })
 
 test('翻步提醒可以取消，可跳过不计进度，写入失败回滚，重新启动恢复原位置', async t => {
-  const { page: p, api, open, mark, jump, go } = await launch(t)
+  const { page: p, api, open, mark, jump } = await launch(t)
   await open('yijian')
   api.confirm = false
   jump(1)
@@ -272,15 +274,14 @@ test('翻步提醒可以取消，可跳过不计进度，写入失败回滚，�
   assert.match(api.toasts.at(-1), /未保存/)
   api.full = false
   mark('r0-2')
-  p.toggle(event({ key: 'focus' }))
+  p.toggle(event({ key: 'pending' }))
   assert.deepEqual(p.data.rows.map(r => r.key), ['r0-0'])
   jump(1)
   assert.equal(api.modals.length, 1)
   assert.equal(p.data.at, 1)
-  go('diary')
-  p.note(input('到村口再回头'))
   p.onHide()
   p.onUnload()
+  api.storage.get('journey:2:guest:1:yijian').body.state.notes[1] = '到村口再回头'
   const next = await launch(t, api.storage)
   assert.equal(next.page.data.played, 1)
   await next.open('yijian')
@@ -288,15 +289,36 @@ test('翻步提醒可以取消，可跳过不计进度，写入失败回滚，�
   assert.equal(next.page.data.checked, 1)
   assert.equal(next.page.data.progressLabel, '0.44%')
   assert.equal(next.page.data.stepDone, 0)
-  assert.equal(next.page.data.myNote, '到村口再回头')
+  assert.deepEqual(next.page.s.notes, { 1: '到村口再回头' })
+  assert.doesNotMatch(JSON.stringify(next.page.data), /到村口再回头/)
 })
 
-test('切换本机旅人时，同款游戏的勾选、笔记、分支相互隔离', async t => {
+test('攻略只有路标、收集和存档三个导航，旧笔记不展示但随进度导入导出', async t => {
+  const { page: p, api, open, go, mark } = await launch(t)
+  await open('yijian')
+  const notes = { 0: '旧版私人计划', 1: '旧版路线备忘' }
+  go('saves')
+  api.file = JSON.stringify({ format: 1, book: 'yijian', state: { ...p.s, high: 1, notes } })
+  p.importFile()
+  mark('r0-2')
+  const tabs = [['route', '路标'], ['collection', '收集'], ['saves', '存档']]
+  for (const [panel] of tabs) {
+    go(panel)
+    assert.equal(p.data.mainTab, panel)
+    assert.deepEqual(p.data.nav.map(tab => [tab.panel, tab.label]), tabs)
+    assert.doesNotMatch(JSON.stringify(p.data), /旧版私人计划|旧版路线备忘/)
+  }
+  p.exportFile()
+  const { state } = JSON.parse(api.output)
+  assert.deepEqual(state.notes, notes)
+  assert.equal(state.done['r0-2'], true)
+})
+
+test('切换本机旅人时，同款游戏的勾选、旧笔记、分支相互隔离', async t => {
   const { page: p, api, open, mark, go } = await launch(t)
   await open('first')
   mark('r0-0')
-  go('diary')
-  p.note(input('旅人一的计划'))
+  assert.ok(p.change(s => { s.notes[0] = '旅人一的计划' }))
   go('saves')
   api.content = '一号分支'
   p.snapshot()
@@ -308,7 +330,7 @@ test('切换本机旅人时，同款游戏的勾选、笔记、分支相互隔�
   assert.equal(p.data.played, 0)
   await open('first')
   assert.equal(p.data.checked, 0)
-  assert.equal(p.data.myNote, '')
+  assert.deepEqual(p.s.notes, {})
   go('saves')
   assert.equal(p.data.copies.length, 0)
   go('route')
@@ -320,9 +342,11 @@ test('切换本机旅人时，同款游戏的勾选、笔记、分支相互隔�
   go('trail')
   await open('first')
   assert.deepEqual(p.s.done, { 'r0-0': true })
-  assert.equal(p.data.myNote, '旅人一的计划')
+  assert.deepEqual(p.s.notes, { 0: '旅人一的计划' })
+  assert.doesNotMatch(JSON.stringify(p.data), /旅人一的计划/)
   go('saves')
   assert.equal(p.data.copies[0].name, '一号分支')
+  assert.deepEqual(p.snapshots[0].state.notes, p.s.notes)
 })
 
 test('章节、查找和收集只显示已抵达的内容，主动跳章后开放并保留阅读范围', async t => {
@@ -384,7 +408,7 @@ test('旧版格式校验、导入确认、替换前备份和分享后清理临�
   api.confirm = true
   p.importFile()
   assert.deepEqual(p.s, state)
-  assert.equal(p.data.myNote, '旧手记')
+  assert.doesNotMatch(JSON.stringify(p.data), /旧手记/)
   assert.deepEqual(p.snapshots[0].state.done, { 'r0-3': true })
   go('saves')
   p.exportFile()
@@ -430,15 +454,31 @@ test('恢复分支可以保留新收集，保留当前备份，达到三份上�
   assert.equal(p.data.copies.length, 2)
 })
 
-test('章末实数对账，回路试配支持仅看已拥有、撤销且不改动收集记录', async t => {
+test('分支复查保留在原有书册的收集页，空轨不显示该入口', async t => {
+  const { page: p, open, go } = await launch(t)
+  await open('yijian')
+  go('collection')
+  assert.equal(p.data.guide.branchReview, true)
+  go('audit')
+  assert.ok(p.data.gaps.length > 0 && p.data.gaps.every(r => r.n === 0))
+  p.back()
+  assert.equal(p.data.panel, 'collection')
+  p.back()
+  for (const id of ['first', 'second']) {
+    await open(id)
+    go('collection')
+    assert.equal(p.data.guide.branchReview, false)
+    p.back()
+  }
+})
+
+test('回路试配支持仅看已拥有、撤销，保留收集记录和旧档统计', async t => {
   const { page: p, open, go } = await launch(t)
   await open('first')
-  go('audit')
-  assert.equal(p.data.stats[0].goal, 52)
-  p.stat(event({ k: '0:0' }, '50'))
-  assert.equal(p.data.stats[0].gap, '差 2')
-  assert.ok(p.data.stats[0].tip)
-  assert.ok(p.data.gaps.every(r => r.n === 0))
+  assert.ok(p.change(s => { s.stats['0:0'] = '50' }))
+  p.back()
+  await open('first')
+  go('collection')
   go('magic')
   assert.equal(p.data.calc.lack, '地1')
   p.mine()
@@ -450,4 +490,150 @@ test('章末实数对账，回路试配支持仅看已拥有、撤销且不改�
   assert.equal(p.data.calc.lack, '地1')
   assert.deepEqual(p.s.done, {})
   assert.deepEqual(p.s.stats, { '0:0': '50' })
+})
+
+test('只勾选少量路标也能确认通关，重开后取消通关则回到进行中', async t => {
+  const { page: p, api, open, go, mark } = await launch(t)
+  await open('yijian')
+  mark('r0-2')
+  go('saves')
+  assert.equal(p.data.cleared, false)
+  api.confirm = false
+  p.toggleClear()
+  assert.equal(api.modals.length, 1)
+  assert.equal(p.data.cleared, false)
+  assert.notEqual(p.s.cleared, true)
+  api.confirm = true
+  p.toggleClear()
+  assert.equal(p.s.cleared, true)
+  assert.equal(p.data.cleared, true)
+  assert.equal(p.data.fullCollection, false)
+  assert.deepEqual(p.s.done, { 'r0-2': true })
+  p.back()
+  p.bookFilter(event({ i: 1 }))
+  assert.equal(p.data.matched, 0)
+  p.bookFilter(event({ i: 2 }))
+  assert.deepEqual(p.data.books.map(b => b.id), ['yijian'])
+  await open('yijian')
+  go('saves')
+  assert.equal(p.data.cleared, true)
+  assert.equal(p.data.checked, 1)
+  api.confirm = false
+  p.toggleClear()
+  assert.equal(p.data.cleared, true)
+  api.confirm = true
+  p.toggleClear()
+  assert.equal(p.data.cleared, false)
+  assert.notEqual(p.s.cleared, true)
+  p.back()
+  p.bookFilter(event({ i: 2 }))
+  assert.equal(p.data.matched, 0)
+  p.bookFilter(event({ i: 1 }))
+  assert.deepEqual(p.data.books.map(b => b.id), ['yijian'])
+})
+
+test('勾选主线结局即通关，翻页至二周目不算通关，进度仍按原任务统计', async t => {
+  const { page: p, open, go, jump, mark } = await launch(t)
+  for (const [id, key] of [['yijian','r52-6'], ['first','r32-3'], ['second','r42-4']]) {
+    await open(id)
+    jump(p.b.steps.length-1)
+    assert.equal(p.data.cleared,false)
+    jump(p.b.byKey[key].n)
+    assert.equal(p.data.rows.find(r=>r.ending).key, key)
+    mark(key)
+    assert.equal(p.data.cleared,true)
+    assert.equal(p.data.checked,1)
+    go('saves')
+    assert.equal(p.data.fullCollection,false)
+    p.back()
+    assert.equal(p.data.books.find(row=>row.id===id).done,true)
+  }
+})
+
+test('全收集与通关独立，取消一项收集会同步更新收集页和存档页', async t => {
+  const { page: p, open, go, mark } = await launch(t)
+  await open('yijian')
+  const items = p.b.groups.flatMap(group => group.rows)
+  assert.ok(items.length > 0)
+  assert.ok(p.change(s => {
+    s.high = p.b.steps.length - 1
+    for (const item of items) s.done[item.key] = true
+  }))
+  go('collection')
+  assert.equal(p.data.fullCollection, true)
+  assert.equal(p.data.itemCount, items.length)
+  go('saves')
+  assert.equal(p.data.fullCollection, true)
+  assert.equal(p.data.cleared, false)
+  p.back()
+  p.bookFilter(event({ i: 2 }))
+  assert.equal(p.data.matched, 0)
+  p.bookFilter(event({ i: 1 }))
+  assert.deepEqual(p.data.books.map(b => b.id), ['yijian'])
+  await open('yijian')
+  go('saves')
+  p.toggleClear()
+  assert.equal(p.data.cleared, true)
+  assert.equal(p.data.fullCollection, true)
+  go('collection')
+  p.openGroup(event({ k: 0 }))
+  mark(items[0].key)
+  p.back()
+  assert.equal(p.data.panel, 'collection')
+  assert.equal(p.data.fullCollection, false)
+  go('saves')
+  assert.equal(p.data.fullCollection, false)
+  assert.equal(p.data.cleared, true)
+})
+
+test('旧版已完成存档保留原状态，显式撤销后即使全册 100% 也能回到进行中', async t => {
+  const { page: p, api, open, go } = await launch(t)
+  await open('yijian')
+  const state = { at:0, high:p.b.steps.length-1, notes:{}, stats:{},
+    done:Object.fromEntries(p.b.tasks.map(r=>[r.key,true])) }
+  api.file = JSON.stringify({ format:1, book:'yijian', state })
+  go('saves')
+  p.importFile()
+  p.back()
+  assert.equal(p.data.finished,1)
+  await open('yijian')
+  go('saves')
+  assert.equal(p.data.cleared,true)
+  p.toggleClear()
+  p.back()
+  assert.equal(p.data.finished,0)
+  await open('yijian')
+  assert.equal(p.data.cleared,false)
+  assert.equal(p.data.progressLabel,'100%')
+})
+
+test('通关标记随 JSON 导出和导入，勾满路标本身不会自动通关', async t => {
+  const { page: p, api, open, go } = await launch(t)
+  await open('yijian')
+  assert.ok(p.change(s => {
+    s.high = p.b.steps.length - 1
+    for (const row of p.b.tasks) s.done[row.key] = true
+  }))
+  go('saves')
+  assert.equal(p.data.progressLabel, '100%')
+  assert.equal(p.data.cleared, false)
+  assert.equal(p.data.fullCollection, false)
+  p.back()
+  p.bookFilter(event({ i: 2 }))
+  assert.equal(p.data.matched, 0)
+  p.bookFilter(event({ i: 1 }))
+  assert.deepEqual(p.data.books.map(b => b.id), ['yijian'])
+  await open('yijian')
+  go('saves')
+  p.toggleClear()
+  p.exportFile()
+  assert.equal(JSON.parse(api.output).state.cleared, true)
+  p.toggleClear()
+  assert.equal(p.data.cleared, false)
+  api.file = api.output
+  p.importFile()
+  go('saves')
+  assert.equal(p.s.cleared, true)
+  assert.equal(p.data.cleared, true)
+  assert.equal(p.data.fullCollection, false)
 })

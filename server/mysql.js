@@ -7,17 +7,21 @@ function createStore(pool) {
     return result
   }
   const fields = 'game_id, step_no, checked_count, total_count, updated_ms, rev'
+  const clearedField = "CASE WHEN JSON_VALID(payload) THEN JSON_EXTRACT(payload, '$.state.cleared') END AS cleared"
   function entry(row) {
-    return {
+    const item = {
       game: row.game_id, at: Number(row.step_no), count: Number(row.checked_count),
       total: Number(row.total_count), updated: Number(row.updated_ms), rev: Number(row.rev)
     }
+    if ([true, 1, 'true', '1'].includes(row.cleared)) item.cleared = true
+    else if ([false, 0, 'false', '0'].includes(row.cleared)) item.cleared = false
+    return item
   }
   const args = d => [d.at, d.count, d.total, d.updated, d.rev, d.payload]
   return {
     async list(owner, after, size) {
       if (size !== 80) throw new Error('不支持的分页大小')
-      const rows = await run('SELECT ' + fields + ' FROM journey_saves ' +
+      const rows = await run('SELECT ' + fields + ', ' + clearedField + ' FROM journey_saves ' +
         'WHERE owner_key=? AND game_id>? ORDER BY game_id ASC LIMIT 80', [owner, after])
       return rows.map(entry)
     },
