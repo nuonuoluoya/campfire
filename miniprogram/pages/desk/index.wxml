@@ -38,19 +38,19 @@
       </view>
       <view wx:if="{{readOnly}}" class="small warn" bindtap="start">离线只读 · 重新连接微信存档</view>
       <view wx:elif="{{notice}}" class="small warn" bindtap="refreshLibrary">{{notice}}</view>
-      <view class="covers {{compact||matched>9?'compact':''}}">
-        <view class="cover theme-{{item.theme}} {{item.extra?'extra':''}}" wx:for="{{books}}" wx:key="id" bindtap="openBook" data-id="{{item.id}}" hover-class="press" aria-role="button" aria-label="{{item.title}}">
-          <image wx:if="{{!item.extra||(!compact&&matched<=9)}}" class="art" src="/assets/journey.jpg" mode="scaleToFill"/>
+      <view class="covers {{compact||matched>9?'compact':''}}" style="{{coverSheet?'--cover-sheet:url('+coverSheet+')':''}}">
+        <view class="cover theme-{{item.theme}}" wx:for="{{books}}" wx:key="id" bindtap="openBook" data-id="{{item.id}}" hover-class="press" aria-role="button" aria-label="{{item.title}}">
+          <image wx:if="{{item.localCover}}" class="art" style="{{item.coverStyle}}" src="/assets/journey.jpg" mode="scaleToFill"/>
+          <view wx:elif="{{item.coverStyle}}" class="scene" style="{{item.coverStyle}}"></view>
           <view class="wash"></view><view class="frame"></view>
           <view class="inscription">
             <view class="edition row"><view class="ribbon serif">{{item.serial}}</view><text class="edition-text">{{item.tag}}</text></view>
             <view class="booktitle serif" wx:if="{{item.suffix}}">空之轨迹 <text class="suffix">{{item.suffix}}</text></view>
             <view class="booktitle serif" wx:else>{{item.title}}</view>
-            <view class="facts"><text wx:if="{{item.extra && item.series}}">{{item.series}}　</text>{{item.chapters}} 章<text class="sep">·</text>{{item.steps}} 步</view>
+            <view class="facts">{{item.chapters}} 章<text class="sep">·</text>{{item.steps}} 步</view>
             <view class="open row"><text>{{readOnly?'阅读':item.done?'重温':item.started?'继续':'启程'}}</text><view class="icon i-ArrowRight"></view></view>
           </view>
           <view class="folio" wx:if="{{item.started}}">{{item.done?'已通关':'第 '+item.at+' 步'}}</view>
-          <view class="book-no" wx:if="{{item.extra && !item.started}}">№ {{item.serial}}</view>
           <view class="bar cover-progress" wx:if="{{item.started}}"><view style="width:{{item.pct}}%"></view></view>
         </view>
       </view>
@@ -140,8 +140,10 @@
         </scroll-view>
       </view>
       <view wx:if="{{panel==='route'}}" class="reading">
-        <view class="route-art" bindtap="{{wide?'':'navigate'}}" data-to="toc">
-          <image class="art" src="/assets/journey.jpg" mode="scaleToFill"/><view class="wash"></view>
+        <view class="route-art" style="{{coverSheet?'--cover-sheet:url('+coverSheet+')':''}}" bindtap="{{wide?'':'navigate'}}" data-to="toc">
+          <image wx:if="{{guide.localCover}}" class="art" style="{{guide.coverStyle}}" src="/assets/journey.jpg" mode="scaleToFill"/>
+          <view wx:elif="{{guide.coverStyle}}" class="scene" style="{{guide.coverStyle}}"></view>
+          <view class="wash"></view>
           <view class="over">
             <view wx:if="{{!wide}}" class="row eyebrow"><view class="icon i-List"></view>章节目录<view class="icon i-ChevronRight"></view></view>
             <view class="h1 serif">{{chap}}</view>
@@ -160,22 +162,66 @@
           <view class="split small"><text class="accent weight">上回读到这里</text><text wx:if="{{tip}}" class="muted">本步提示 ›</text></view>
           <view>{{reminder}}</view>
         </view>
+        <view wx:for="{{topMaps}}" wx:key="id" class="map-card" data-step="{{item.stepIndex}}" data-id="{{item.id}}" bindtap="openMap">
+          <view class="map-stage {{item.src?'loaded':''}}">
+            <view wx:if="{{item.src}}" class="map-img-wrap">
+              <image class="map-img" src="{{item.src}}" mode="widthFix" lazy-load="true" data-file="{{item.thumb}}" binderror="onMapImageError" aria-label="{{item.title}}"/>
+              <view wx:if="{{item.hasPins}}" class="map-pins">
+                <view wx:for="{{item.pins}}" wx:for-item="pin" wx:key="i" class="map-pin {{pin.done?'done':''}}" style="left:{{pin.x}}%;top:{{pin.y}}%">{{pin.label}}</view>
+              </view>
+            </view>
+            <view wx:else class="map-placeholder {{item.error?'warn':'muted'}} small">{{item.error?item.error+' · 点此重试':'地图加载中…'}}</view>
+            <view wx:if="{{item.src}}" class="map-expand"><view class="icon i-Search"></view><text>全屏</text></view>
+          </view>
+          <view class="map-meta split">
+            <view class="body">
+              <view class="weight small">{{item.title}}</view>
+              <view wx:if="{{item.note}}" class="muted small">{{item.note}}</view>
+            </view>
+            <view wx:if="{{item.pinTotal}}" class="small accent">{{item.pinDone}} / {{item.pinTotal}}</view>
+          </view>
+        </view>
         <view class="split tasks-bar">
           <view class="row filter-row">
             <view class="filter {{taskFilter===index?'active':''}}" wx:for="{{taskFilters}}" wx:key="*this" bindtap="taskFilter" data-i="{{index}}">{{item}}</view>
           </view>
           <view wx:if="{{!readOnly}}" class="muted small row" bindtap="toggle" data-key="pending"><view class="tick {{pending?'selected':''}}"><view wx:if="{{pending}}" class="icon i-Check"></view></view>未完成</view>
         </view>
-        <view wx:for="{{rows}}" wx:key="key" class="task {{item.done?'checked':''}}">
+        <block wx:for="{{rows}}" wx:key="key">
+        <view class="task {{item.done?'checked':''}} {{expanded===item.key && item.mapsAfter.length?'open-maps':''}}">
           <view wx:if="{{!readOnly}}" class="checkarea" bindtap="mark" data-key="{{item.key}}" aria-role="checkbox" aria-checked="{{item.done}}" aria-label="{{item.title}}">
             <view class="tick {{item.done?'selected':''}}"><view wx:if="{{item.done}}" class="icon i-Check"></view></view>
           </view>
-          <view class="body" bindtap="{{item.more?'details':''}}" data-key="{{item.key}}">
+          <view class="body" bindtap="{{item.hasDetail?'details':''}}" data-key="{{item.key}}">
             <view class="task-title"><text class="tag {{item.type}}">{{item.ending?'主线通关':item.label}}</text><text wx:if="{{item.urgent}}" class="alert">易错过 </text><text wx:if="{{!item.more}}" class="small muted">{{item.cat}} · </text><text class="task-copy">{{item.title}}</text></view>
+            <view wx:if="{{item.mapsAfter.length && expanded!==item.key}}" class="map-hint small accent">配图 {{item.mapsAfter.length}} 张 · 展开查看</view>
             <view wx:if="{{item.more && expanded===item.key}}" class="explain"><text class="accent">{{item.cat}}　</text>{{item.more}}</view>
+            <view wx:if="{{item.mapRef}}" class="map-link small accent" catchtap="openMap" data-step="{{item.mapRef.n}}" data-id="{{item.mapRef.mapId}}" data-pin="{{item.mapRef.pinIndex}}">查看地图 · {{item.mapRef.label}}</view>
           </view>
-          <view wx:if="{{item.more}}" class="expander" data-key="{{item.key}}" bindtap="details"><view class="icon i-{{expanded===item.key?'ChevronDown':'ChevronRight'}}"></view></view>
+          <view wx:if="{{item.hasDetail}}" class="expander" data-key="{{item.key}}" bindtap="details"><view class="icon i-{{expanded===item.key?'ChevronDown':'ChevronRight'}}"></view></view>
         </view>
+        <view wx:if="{{expanded===item.key && item.mapsAfter.length}}" class="task-maps">
+          <view wx:for="{{item.mapsAfter}}" wx:for-item="mp" wx:key="id" class="map-card" data-step="{{mp.stepIndex}}" data-id="{{mp.id}}" bindtap="openMap">
+            <view class="map-stage {{mp.src?'loaded':''}}">
+              <view wx:if="{{mp.src}}" class="map-img-wrap">
+                <image class="map-img" src="{{mp.src}}" mode="widthFix" lazy-load="true" data-file="{{mp.thumb}}" binderror="onMapImageError" aria-label="{{mp.title}}"/>
+                <view wx:if="{{mp.hasPins}}" class="map-pins">
+                  <view wx:for="{{mp.pins}}" wx:for-item="pin" wx:key="i" class="map-pin {{pin.done?'done':''}}" style="left:{{pin.x}}%;top:{{pin.y}}%">{{pin.label}}</view>
+                </view>
+              </view>
+              <view wx:else class="map-placeholder {{mp.error?'warn':'muted'}} small">{{mp.error?mp.error+' · 点此重试':'地图加载中…'}}</view>
+              <view wx:if="{{mp.src}}" class="map-expand"><view class="icon i-Search"></view><text>全屏</text></view>
+            </view>
+            <view class="map-meta split">
+              <view class="body">
+                <view class="weight small">{{mp.title}}</view>
+                <view wx:if="{{mp.note}}" class="muted small">{{mp.note}}</view>
+              </view>
+              <view wx:if="{{mp.pinTotal}}" class="small accent">{{mp.pinDone}} / {{mp.pinTotal}}</view>
+            </view>
+          </view>
+        </view>
+        </block>
         <view wx:if="{{!rows.length}}" class="empty short">
           <view>暂无匹配项</view>
           <view class="link" bindtap="resetFilters">查看全部</view>
@@ -231,7 +277,10 @@
               <view class="small accent" wx:if="{{panel==='find'}}">{{item.ending?'主线通关 · ':''}}{{item.cat}} · {{item.source}}</view>
               <view class="explain" wx:if="{{item.more && expanded===item.key}}">{{item.more}}</view>
             </view>
-            <view class="link small" wx:if="{{item.type}}" bindtap="jump" data-n="{{item.n}}">回到这一步</view>
+            <view class="row map-result-links">
+              <view class="link small" wx:if="{{item.type}}" bindtap="jump" data-n="{{item.n}}">回到这一步</view>
+              <view class="link small" wx:if="{{item.mapRef}}" catchtap="openMap" data-step="{{item.mapRef.n}}" data-id="{{item.mapRef.mapId}}" data-pin="{{item.mapRef.pinIndex}}">查看地图 · {{item.mapRef.label}}</view>
+            </view>
           </view>
           <view wx:if="{{item.more}}" class="expander" data-key="{{item.key}}" bindtap="details"><view class="icon i-{{expanded===item.key?'ChevronDown':'ChevronRight'}}"></view></view>
         </view>
@@ -342,6 +391,44 @@
       <view class="icon i-{{item.icon}}"></view>
       <text>{{item.label}}</text>
     </view>
+  </view>
+  <view wx:if="{{mapViewer}}" class="map-modal">
+    <view class="map-modal-head split" style="padding-top:{{cap}}px">
+      <view class="row body">
+        <view class="hit" bindtap="closeMap" aria-label="关闭地图"><view class="icon i-X"></view></view>
+        <view class="weight map-modal-title">{{mapViewer.title}}</view>
+      </view>
+      <view class="link small" bindtap="previewRawMap">原图</view>
+    </view>
+    <view wx:if="{{mapViewer.tabs.length>1}}" class="map-tabs row">
+      <view wx:for="{{mapViewer.tabs}}" wx:key="id" class="filter {{mapViewer.id===item.id?'active':''}}" data-id="{{item.id}}" bindtap="switchMapTab">{{item.title}}</view>
+    </view>
+    <view wx:if="{{mapViewer.cats.length>1}}" class="map-tabs row">
+      <view wx:for="{{mapViewer.cats}}" wx:key="*this" class="filter {{mapViewer.cat===index?'active':''}}" data-i="{{index}}" bindtap="filterMapCat">{{item}}</view>
+    </view>
+    <movable-area class="map-canvas" scale-area="true">
+      <movable-view class="map-movable" direction="all" scale="true" scale-min="1" scale-max="4" out-of-bounds="true">
+        <view wx:if="{{mapViewer.src}}" class="map-zoom-box" style="width:{{mapViewer.boxW}}px;height:{{mapViewer.boxH}}px">
+          <image class="map-full-img" src="{{mapViewer.src}}" mode="scaleToFill" data-file="{{mapViewer.file}}" bindload="onMapImageLoad" binderror="onMapImageError" aria-label="{{mapViewer.title}}"/>
+          <view class="map-pins">
+            <view wx:for="{{mapViewer.pins}}" wx:key="i" class="map-pin large-pin {{item.done?'done':''}} {{mapViewer.selected===item.i?'active':''}}" style="left:{{item.x}}%;top:{{item.y}}%" data-i="{{item.i}}" catchtap="selectMapPin">{{item.label}}</view>
+          </view>
+        </view>
+        <view wx:elif="{{mapViewer.error}}" class="empty" bindtap="retryMapViewer">
+          <view class="warn">{{mapViewer.error}}</view>
+          <view class="btn small-btn">重新加载</view>
+        </view>
+        <view wx:else class="empty muted">地图加载中…</view>
+      </movable-view>
+    </movable-area>
+    <view wx:if="{{mapViewer.activePin}}" class="map-pin-sheet split">
+      <view class="body">
+        <view class="weight">{{mapViewer.activePin.label}} · {{mapViewer.activePin.title}}</view>
+        <view wx:if="{{mapViewer.activePin.more}}" class="small muted">{{mapViewer.activePin.more}}</view>
+      </view>
+      <view wx:if="{{!readOnly && mapViewer.activePin.key}}" class="btn small-btn {{mapViewer.activePin.done?'ghost':''}}" bindtap="togglePinDone">{{mapViewer.activePin.done?'已核对':'勾选完成'}}</view>
+    </view>
+    <view wx:elif="{{mapViewer.note}}" class="map-pin-sheet muted small">{{mapViewer.note}}</view>
   </view>
   <view wx:if="{{busy}}" class="busy"><view class="rose"></view></view>
 </view>

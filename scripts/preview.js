@@ -4,7 +4,7 @@ const fs = require('node:fs')
 const path = require('node:path')
 const vm = require('node:vm')
 const schema = require('../miniprogram/data/schema')
-const { compileExtra, publicRecords } = require('./content')
+const { compileExtra, allRecords } = require('./content')
 const project = path.join(__dirname, '..')
 const root = path.join(project, 'miniprogram')
 const preview = path.join(project, 'preview')
@@ -125,9 +125,9 @@ function compile(wxml) {
   return 'function __wxRender(__wxScope){with(__wxScope){return ' + childrenCode(parse(wxml), '""') + '}}'
 }
 
-// 只从本机目标预览读取额外分册的 JSON，绝不执行旧脚本或写回公开稿件。
+// 优先读取本地 content/*.json（含公开与未入库的私有稿件）；若旧预览里还有未抽离的分册则一并保留。
 function previewBooks(filename) {
-  const records = Array.from(publicRecords(project))
+  const records = allRecords(project)
   if (fs.existsSync(path.join(preview, filename))) {
     const lines = readTool(filename).split(/\r?\n/)
     const prefix = 'exports.books = '

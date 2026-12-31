@@ -11,9 +11,9 @@ view,text,image,input,textarea {box-sizing:border-box}
 }
 .paper.night {--paper:#1c2328;--ink:#f5f0e4;--muted:#c5bfb3;--line:#43494a;--soft:#282f33;--gold:#e5bd84;--warn:#ffb78d;--red:#f1a48d;--deep-red:#ffded4;--green:#8bd6c4;--deep-green:#d5f7f0;--purple:#d6b4fa;--deep-purple:#f5eaff}
 .paper.large {--body:35rpx}
-.theme-red {--a:var(--red);--deep:var(--deep-red);--paint:#943d2a;--shift:-103.5%}
-.theme-green {--a:var(--green);--deep:var(--deep-green);--paint:#10685d;--shift:-1.5%}
-.theme-purple {--a:var(--purple);--deep:var(--deep-purple);--paint:#62417c;--shift:-205%}
+.theme-red {--a:var(--red);--deep:var(--deep-red);--paint:#943d2a}
+.theme-green {--a:var(--green);--deep:var(--deep-green);--paint:#10685d}
+.theme-purple {--a:var(--purple);--deep:var(--deep-purple);--paint:#62417c}
 .icon,.rose {display:inline-block;vertical-align:middle;flex:none;width:40rpx;height:40rpx}
 .icon {background:currentColor;-webkit-mask-size:contain;-webkit-mask-repeat:no-repeat;-webkit-mask-position:center}
 .rose {width:82rpx;height:82rpx;background-repeat:no-repeat;background-size:contain;background-position:center}

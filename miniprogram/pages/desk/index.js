@@ -2,6 +2,7 @@ const vault = require('../../lib/vault')
 const library = require('../../lib/library')
 const book = require('../../lib/book')
 const tools = require('../../lib/tools')
+const maps = require('../../lib/maps')
 const { apiBase, cloudEnv, catalogUrl } = require('../../config')
 const backend = apiBase || cloudEnv
 const publicLibrary = !!(apiBase && library.hasPublic)
@@ -24,23 +25,35 @@ const prefsKey='journey:settings:1'
 // 兼容旧档中已经达成的全册进度。显式取消通关后，即使路标全勾也留在进行中。
 const isCleared=(flag,n,total)=>flag===undefined ? total>0 && n>=total : flag===true
 
+// 包内长卷按书册 ID 定位。授权目录使用独立的三列四行图集，0 号格保留给公开册。
+const localCovers={yijian:'-103.5%',first:'-1.5%',second:'-205%'}
+function coverFor(meta,sheet){
+  const i=meta.coverIndex
+  if(sheet && !library.approved(meta.id) && Number.isInteger(i) && i>0 && i<12){
+    return {coverIndex:i,localCover:false,coverStyle:'background-position:'+(i%3*50)+'% '+(Math.floor(i/3)*100/3)+'%'}
+  }
+  const top=localCovers[meta.id]
+  return {localCover:!!top,coverStyle:top?'top:'+top:''}
+}
+
 function layout(size) {
   const w=wx.getWindowInfo ? wx.getWindowInfo() : wx.getSystemInfoSync()
   const menu=wx.getMenuButtonBoundingClientRect && wx.getMenuButtonBoundingClientRect()
   const cap=w.statusBarHeight||0
   const navHeight=menu&&menu.height ? Math.max(44,(menu.top-cap)*2+menu.height) : 46
-  const {windowWidth:width,windowHeight:height}=size||w
-  return {cap,navHeight,wide:width>=960 && width>height}
+  const {windowWidth:width=375,windowHeight:height=667}=size||w
+  return {cap,navHeight,wide:width>=960 && width>height,winWidth:width,winHeight:height}
 }
 
 Page({
   data:{
     panel:'shelf',mainTab:'shelf',home:true,nav:shelfTabs,cap:0,navHeight:48,wide:false,
-    filters:['全部','进行中','已完成'],filter:0,search:false,query:'',books:[],moreBooks:false,
+    filters:['全部','进行中','已完成'],filter:0,search:false,query:'',books:[],moreBooks:false,coverSheet:'',
     series:0,genre:0,order:0,orders:['最近游玩','默认顺序','按名称'],offset:0,
     status:'',busy:false,blocked:false,readOnly:false,cloud:!!backend,slot:1,dark:false,large:false,compact:false,
     theme:'red',guide:null,conflict:false,taskFilters:['全部','必做','值得做','易错过'],
     taskFilter:0,pending:false,expanded:'',q:'',region:0,listPending:false,fold:-1,
+    topMaps:[],mapViewer:null,
     options:[1,2,3]
   },
   onLoad() {
@@ -52,15 +65,29 @@ Page({
     this.catalog=library.local()
     this.libraryTurn=0
     this.limit=12
+    this.mapSrcs=Object.create(null)
+    this.mapErrors=Object.create(null)
+    this.mapDims=Object.create(null)
+    this.mapStage=null
+    this.mapTurn=0
+    this.mapOpenSeq=0
     this.unsubscribe=vault.subscribe(status=>{
       const unavailable=status==='无法连接云端'
       if((unavailable && !this.data.readOnly) || status==='请重新验证身份' || (this.authorized && !vault.fullAccess())){
         this.authorized=false
         this.libraryTurn++
+        this.mapTurn++
+        this.mapOpenSeq++
+        this.mapStage=null
+        maps.setProtected([])
+        maps.clearPrivate()
+        this.mapSrcs=Object.create(null)
+        this.mapErrors=Object.create(null)
+        this.coverSheet=''
         this.catalog=library.publicBooks()
         const readOnly=unavailable && !!this.cachedPublic
         this.setData({blocked:!readOnly && (unavailable || status==='请重新验证身份'),readOnly,status,
-          series:0,genre:0,query:'',filter:0,notice:''})
+          series:0,genre:0,query:'',filter:0,notice:'',topMaps:[],mapViewer:null})
         this.switchTo('shelf')
         return
       }
@@ -72,17 +99,35 @@ Page({
     const next=layout(size)
     const updateDirectory=this.data.panel==='route' && this.data.wide!==next.wide
     if(updateDirectory && next.wide) next.fold=this.b.steps[this.s.at].c
+    this.mapStage=null
     this.setData(next)
+    if(this.data.mapViewer){
+      const mv=this.data.mapViewer
+      this.setData({mapViewer:this.buildMapViewer(mv.stepIndex,mv.id,mv.cat,mv.selected)},()=>this.measureMapStage())
+    }
     if(updateDirectory) this.render()
   },
   onUnload() {
     this.closed=true
+    this.mapTurn++
+    this.mapOpenSeq++
+    this.mapStage=null
     clearTimeout(this.pollTimer)
+    maps.setProtected([])
+    maps.clearPrivate()
     if(this.unsubscribe) this.unsubscribe()
   },
   onHide(){
     clearTimeout(this.pollTimer)
     this.hidden=true
+    this.mapTurn++
+    this.mapOpenSeq++
+    this.mapStage=null
+    maps.setProtected([])
+    maps.clearPrivate()
+    this.mapSrcs=Object.create(null)
+    this.mapErrors=Object.create(null)
+    if(this.data.mapViewer) this.setData({mapViewer:null})
     if(backend && !this.data.readOnly) this.setData({verifying:true})
     vault.flush()
   },
@@ -125,6 +170,7 @@ Page({
     const offline=this.data.readOnly
     this.libraryTurn++
     this.authorized=false
+    this.coverSheet=''
     this.catalog=library.publicBooks()
     this.setData({busy:true,blocked:false,notice:''})
     const login=vault.init(backend,this.data.slot,{
@@ -172,9 +218,10 @@ Page({
     if(info) this.cachedPublic=info.cached
     const visible=info ? info.books : library.local()
     try{
-      const rows=this.authorized ? await library.accountCatalog(vault.readLibrary,visible) : visible
+      const result=this.authorized ? await library.accountCatalog(vault.readLibrary,visible) : {books:visible,coverSheet:''}
       if(this.closed || turn!==this.libraryTurn) return
-      this.catalog=rows
+      this.catalog=result.books
+      this.coverSheet=result.coverSheet
       this.setData({notice:info ? info.warning : ''})
     }catch(err){
       if(!this.authorized || this.closed || turn!==this.libraryTurn) return
@@ -216,7 +263,7 @@ Page({
       return {id:m.id,title:m.title,theme:m.theme,tag:m.tag,chapters:m.chapters,steps:m.steps,total:m.total,
         genre:m.genre||'', series:m.series||'',suffix:m.id==='first'?'the 1st':m.id==='second'?'the 2nd':'',
         hit:matches([m.title,m.tag,m.id,m.genre,m.series,...(m.aliases||[])].join(' '),query),
-        extra:i>=3,serial:['壹','贰','叁'][i]||String(i+1),started:!!save,pct:pct(n,m.total),
+        ...coverFor(m,this.coverSheet),serial:['壹','贰','叁'][i]||String(i+1),started:!!save,pct:pct(n,m.total),
         done:!!save && isCleared(save.cleared,n,save.total),
         count:n,updated:save?save.updated:0,stamp:save?stamp(save.updated):'',at:save?save.at+1:1}
     })
@@ -230,7 +277,9 @@ Page({
     }
     const offset=this.data.offset>=list.length?0:this.data.offset
     const end=offset+this.limit
-    this.setData({books:list.slice(offset,end),moreBooks:list.length>end && this.limit<24,
+    // 同一张图集只下发一次，切换排序和筛选只更新书目与各格位置。
+    const sheet=this.coverSheet!==this.data.coverSheet ? {coverSheet:this.coverSheet} : {}
+    this.setData({...sheet,books:list.slice(offset,end),moreBooks:list.length>end && this.limit<24,
       offset,nextBatch:list.length>end && this.limit>=24,seriesNames,genres,
       notice:apiBase?this.data.notice:library.warning(),
       played:played.length,finished:played.filter(m=>m.done).length,matched:list.length,
@@ -255,22 +304,54 @@ Page({
   async openBook(e){
     if(this.data.busy || this.data.blocked) return
     const id=dataset(e).id
-    const meta=this.catalog.find(m=>m.id===id)
+    let meta=this.catalog.find(m=>m.id===id)
     const readOnly=this.data.readOnly
     if(!meta || (readOnly && !library.approved(id))) return
     this.setData({busy:true})
     try{
-      const d=await (apiBase ? library.accountBook(meta,vault.readLibrary) : library.load(id))
-      if(this.closed || this.data.blocked || readOnly!==this.data.readOnly || !this.catalog.some(m=>m.id===id && m.rev===meta.rev)) return
-      const b=book.indexBook(d)
-      b.ending=meta.endingKey && b.tasks.some(t=>t.key===meta.endingKey) ? meta.endingKey : tools.endingKey(meta)
-      const pack=readOnly ? null : await vault.open(id,b)
+      const loadIndexed=async m=>{
+        const d=await (apiBase ? library.accountBook(m,vault.readLibrary) : library.load(id))
+        if(this.closed || this.data.blocked || readOnly!==this.data.readOnly || !this.catalog.some(x=>x.id===id && x.rev===m.rev)) return null
+        const b=book.indexBook(d)
+        b.ending=m.endingKey && b.tasks.some(t=>t.key===m.endingKey) ? m.endingKey : tools.endingKey(m)
+        return { d, b }
+      }
+      let loaded=await loadIndexed(meta)
+      if(!loaded) return
+      let { d, b }=loaded
+      let pack
+      if(!readOnly){
+        try{
+          pack=await vault.open(id,b)
+        }catch(err){
+          if(err && err.code==='BOOK_MISMATCH' && !this.closed){
+            const beforeRev=meta.rev
+            await this.refreshLibrary()
+            const nextMeta=this.catalog.find(m=>m.id===id)
+            if(nextMeta && nextMeta.rev!==beforeRev){
+              meta=nextMeta
+              loaded=await loadIndexed(meta)
+              if(!loaded) return
+              d=loaded.d
+              b=loaded.b
+              pack=await vault.open(id,b)
+            }else{
+              if(err.cloudBookRev && b.rev && err.cloudBookRev!==b.rev) {
+                throw Error('本册已更新，请刷新书库或升级客户端')
+              }
+              throw err
+            }
+          }else{
+            throw err
+          }
+        }
+      }
       if(this.closed || this.data.blocked || readOnly!==this.data.readOnly || !this.catalog.some(m=>m.id===id && m.rev===meta.rev)) return
       this.b=b
       this.applyPack(pack)
       if(readOnly) this.s.high=b.steps.length-1
       this.origin=this.data.panel
-      this.setData({guide:{id,title:d.title,magic:!!(b.magic&&b.quartz),branchReview:tools.hasBranchReview(id)},
+      this.setData({guide:{id,title:d.title,...coverFor(meta,this.coverSheet),magic:!!(b.magic&&b.quartz),branchReview:tools.hasBranchReview(id)},
         theme:meta.theme,taskFilter:0,pending:false,
         conflict:vault.conflicts().includes(id),listPending:false,resuming:!!pack})
       if(!readOnly && !pack && !this.save()) throw Error('未能创建进度，请检查本机空间')
@@ -285,12 +366,9 @@ Page({
   },
   applyPack(pack){
     const b=this.b
-    if(pack){
-      book.clean(b,pack.state)
-      pack.snapshots.forEach(x=>book.clean(b,x.state))
-    }
-    const moved=this.s && (this.s.at!==(pack ? pack.state.at : 0) || this.s.high!==(pack ? pack.state.high : 0))
-    const {state=book.fresh(),snapshots=[],...extra}=pack||{}
+    const migrated=pack ? book.migrateBody(b,pack,{preserveExtra:true}) : null
+    const moved=this.s && (this.s.at!==(migrated ? migrated.state.at : 0) || this.s.high!==(migrated ? migrated.state.high : 0))
+    const {state=book.fresh(),snapshots=[],...extra}=migrated||{}
     if(!pack) state.cleared=false
     else if(state.cleared===undefined && count(b.tasks,state)===b.tasks.length) state.cleared=true
     this.s=state
@@ -307,6 +385,8 @@ Page({
   },
   save(replacing=false){
     const {b,s,snapshots}=this
+    book.stampState(b,s)
+    snapshots.forEach(x=>book.stampState(b,x.state))
     const body={state:s,snapshots,...this.extra}
     const ok=vault.save(b.id,body,{at:s.at,count:count(b.tasks,s),total:b.tasks.length},replacing)
     if(!ok) toast(vault.status()+'，修改未保存')
@@ -337,14 +417,21 @@ Page({
     if(panel==='list') this.returnTo='collection'
     if(home) {
       if(this.b) vault.flush()
+      this.mapTurn++
+      this.mapOpenSeq++
+      this.mapStage=null
+      maps.setProtected([])
+      maps.clearPrivate()
+      this.mapSrcs=Object.create(null)
+      this.mapErrors=Object.create(null)
       this.b=this.s=this.snapshots=this.extra=null
       this.limit=12
     }
     const mainTab=parent[panel]||panel
     const extra={panel,mainTab,home,nav:home?shelfTabs:guideTabs,
-      header:titles[panel]||(home?'像素罗盘':this.b.title),expanded:'',q:'',region:0}
+      header:titles[panel]||(home?'像素罗盘':this.b.title),expanded:'',q:'',region:0,mapViewer:null}
     if(home) Object.assign(extra,{theme:'red',guide:null,conflict:false,offset:0,fold:-1,legacyNotes:false,copies:[],backups:[],rows:[],results:[],chapters:[],places:[],groups:[],gaps:[],forks:[],calc:null,reminder:'',
-      chap:'',stepTitle:'',tip:'',tocAnchor:'',scope:'',version:'',sources:[],groupTitle:'',groupNote:'',regions:[]})
+      topMaps:[],chap:'',stepTitle:'',tip:'',tocAnchor:'',scope:'',version:'',sources:[],groupTitle:'',groupNote:'',regions:[]})
     if(panel==='toc' || (panel==='route' && this.data.wide)) extra.fold=this.b.steps[this.s.at].c
     if(panel==='audit') extra.auditC=this.b.steps[this.s.at].c
     if(panel==='magic'){ this.values=[0,0,0,0,0,0,0];this.spell=0;this.own=false;this.previous=[] }
@@ -353,7 +440,7 @@ Page({
     this.render()
     top()
   },
-  render(){
+  render(skipMapLoad=false){
     if(this.data.home) return this.shelf()
     const {b,s}=this
     const step=b.steps[s.at], chapter=b.chapters[step.c], high=b.steps[s.high].c
@@ -387,12 +474,47 @@ Page({
       const filtered=step.rows.filter(r=>(!taskFilter || (taskFilter===3 ? r.urgent : r.type===types[taskFilter])) &&
         (!pending||!done(r)))
       const next=step.tasks.find(r=>!done(r)&&r.urgent)||step.tasks.find(r=>!done(r))
-      Object.assign(view,{currentChapter:step.c,tip:step.tip,rows:filtered.map(r=>({...r,done:done(r),ending:r.key===b.ending})),
+      const stepMaps=step.maps||[]
+      const mapCard=m=>{
+        const key=b.id+'/'+m.thumb
+        const src=this.cachedMapSrc(key)
+        const error=src ? '' : (this.mapErrors[key]||'')
+        const pins=m.pins.map(p=>({...p,done:!!(p.key&&s.done[p.key])}))
+        const linked=pins.filter(p=>p.key)
+        const pinDone=linked.filter(p=>p.done).length
+        return {id:m.id,stepIndex:step.n,thumb:m.thumb,title:m.title,note:m.note,src,error,pins,pinDone,pinTotal:linked.length,hasPins:pins.length>0}
+      }
+      const topMaps=[]
+      const byKeyAfter=Object.create(null)
+      const byIndexAfter=Object.create(null)
+      const visibleKeys=new Set(filtered.map(r=>r.key))
+      const visibleIdx=new Set(filtered.map(r=>r.i))
+      stepMaps.forEach(m=>{
+        const card=mapCard(m)
+        if(m.afterKey){
+          if(visibleKeys.has(m.afterKey)) (byKeyAfter[m.afterKey]=byKeyAfter[m.afterKey]||[]).push(card)
+        }else if(m.after>=0){
+          if(visibleIdx.has(m.after)) (byIndexAfter[m.after]=byIndexAfter[m.after]||[]).push(card)
+        }else{
+          topMaps.push(card)
+        }
+      })
+      const rows=filtered.map(r=>{
+        const mapsAfter=(byKeyAfter[r.key]||[]).concat(byIndexAfter[r.i]||[])
+        return {...r,done:done(r),ending:r.key===b.ending,mapsAfter,hasDetail:!!(r.more||mapsAfter.length)}
+      })
+      const visibleMapIds=new Set(topMaps.map(m=>m.id))
+      const expandedRow=rows.find(r=>r.key===this.data.expanded)
+      if(expandedRow) expandedRow.mapsAfter.forEach(m=>visibleMapIds.add(m.id))
+      const preload=stepMaps.filter(m=>visibleMapIds.has(m.id)).concat(stepMaps.filter(m=>!visibleMapIds.has(m.id)))
+      Object.assign(view,{currentChapter:step.c,tip:step.tip,topMaps,rows,
         tocAnchor:sidebar && fold!==-1 ? (fold===step.c && step.j>4?'step-'+s.at:'chapter-'+fold) : '',
         reminder:next?next.title:'本步已核对',
         stepDone:count(step.tasks,s),stepTotal:step.tasks.length,
         last:s.at===b.steps.length-1,chapterEnd:step.j===chapter.steps.length-1,
         missed:b.all.filter(r=>r.n<=s.high&&r.urgent&&!done(r)).length})
+      this.syncProtectedMaps()
+      if(preload.length && !skipMapLoad) this.loadStepMaps(b.id,preload,false,step.n)
     }else if(panel==='list' || panel==='find'){
       let list=[]
       if(panel==='list'){
@@ -425,13 +547,17 @@ Page({
         .map(r=>({key:r.key,n:r.n,title:r.title,source:b.steps[r.n].title}))
     }else if(panel==='saves'){
       view.legacyNotes=Object.keys(s.notes).length>0
-      view.copies=this.snapshots.map(x=>({id:x.stamp,name:x.name,stamp:stamp(x.stamp),title:b.steps[x.state.at].title}))
+      view.copies=this.snapshots.map(x=>({id:x.stamp,name:x.name,stamp:stamp(x.stamp),title:b.steps[Math.min(x.state.at,b.steps.length-1)].title}))
       view.backups=vault.backups(b.id).map(x=>({id:x.stamp,stamp:stamp(x.stamp),label:x.side==='cloud'?'云端':'本机'}))
     }else if(panel==='info'){
       Object.assign(view,{scope:b.scope,version:b.version,sources:b.sources.map((v,i)=>({i,name:v[0],note:v[2]}))})
     }else if(panel==='magic'){
       view.calc=tools.calculate(b,s,this.spell,this.values,this.own)
       view.canUndo=this.previous.length>0
+    }
+    if(this.data.mapViewer){
+      const mv=this.data.mapViewer
+      view.mapViewer=this.buildMapViewer(mv.stepIndex,mv.id,mv.cat,mv.selected)
     }
     this.setData(view)
   },
@@ -469,7 +595,21 @@ Page({
     this.render()
   },
   resetFilters(){ this.setData({pending:false,taskFilter:0}); this.render() },
-  details(e){ const k=dataset(e).key; this.setData({expanded:this.data.expanded===k?'':k}) },
+  details(e){
+    const k=dataset(e).key
+    const next=this.data.expanded===k ? '' : k
+    this.setData({expanded:next})
+    if(next && this.b && this.s && this.data.panel==='route'){
+      const row=(this.data.rows||[]).find(r=>r.key===next)
+      if(row && row.mapsAfter && row.mapsAfter.length){
+        this.render(true)
+        const st=this.b.steps[this.s.at]
+        const ids=new Set(row.mapsAfter.map(m=>m.id))
+        const toLoad=(st.maps||[]).filter(m=>ids.has(m.id) && !this.cachedMapSrc(this.b.id+'/'+m.thumb))
+        if(toLoad.length) this.loadStepMaps(this.b.id,toLoad,true,this.s.at)
+      }
+    }
+  },
   toggleClear(){
     const previous=this.s,cleared=this.data.cleared
     confirm(cleared?'取消通关标记？':'标记为已通关？',
@@ -541,7 +681,7 @@ Page({
     const snap=this.snapshots[+dataset(e).i]
     wx.showActionSheet({itemList:['恢复此分支','保留已收集物品，再恢复'],success:res=>{
       if(!this.snapshots || !this.snapshots.includes(snap)) return toast('分支已更新，请重新确认')
-      const dest=clone(snap.state)
+      const dest=book.migrateState(this.b,snap.state)
       if(res.tapIndex===1){
         Object.keys(this.s.done).filter(k=>k.startsWith('b')).forEach(k=>{dest.done[k]=true})
         dest.high=Math.max(dest.high,this.s.high)
@@ -611,5 +751,347 @@ Page({
       catch(err){toast(err.message||'恢复失败')}
     })
   },
-  copyLink(e){wx.setClipboardData({data:this.b.sources[+dataset(e).i][1]})}
+  copyLink(e){wx.setClipboardData({data:this.b.sources[+dataset(e).i][1]})},
+  canShowMap(bookId,session,seq){
+    if(this.closed || this.hidden || !this.b || this.b.id!==bookId) return false
+    if(session!==undefined && session!==this.mapTurn) return false
+    if(seq!==undefined && seq!==this.mapOpenSeq) return false
+    if(apiBase && !library.approved(bookId) && (!this.authorized || !vault.fullAccess())) return false
+    return true
+  },
+  cachedMapSrc(key){
+    const src=this.mapSrcs[key]
+    if(!src) return ''
+    if(!maps.isValidPath(src)){
+      delete this.mapSrcs[key]
+      return ''
+    }
+    return src
+  },
+  syncProtectedMaps(extraRefs){
+    const refs=[]
+    if(this.b && this.s){
+      const st=this.b.steps[this.s.at]
+      for(const m of (st && st.maps) || []) refs.push(this.b.id+'/'+m.thumb)
+      const mv=this.data.mapViewer
+      if(mv){
+        const found=this.findMapTarget(mv.stepIndex,mv.id)
+        if(found){
+          refs.push(this.b.id+'/'+found.map.file)
+          refs.push(this.b.id+'/'+found.map.thumb)
+        }
+      }
+    }
+    for(const r of extraRefs || []) refs.push(r)
+    maps.setProtected(refs)
+  },
+  findMapTarget(stepInput,mapId){
+    if(!this.b) return null
+    if(stepInput!==undefined && stepInput!=='' && stepInput!==null){
+      const n=+stepInput
+      const st=Number.isInteger(n) ? this.b.steps[n] : null
+      if(!st) return null
+      const m=(st.maps||[]).find(x=>x.id===mapId)
+      return m ? {stepIndex:n,map:m,list:st.maps||[]} : null
+    }
+    const cur=this.b.steps[this.s.at]
+    const local=cur && (cur.maps||[]).find(x=>x.id===mapId)
+    if(local) return {stepIndex:this.s.at,map:local,list:cur.maps||[]}
+    for(const st of this.b.steps){
+      const found=(st.maps||[]).find(x=>x.id===mapId)
+      if(found) return {stepIndex:st.n,map:found,list:st.maps||[]}
+    }
+    return null
+  },
+  fitMapBox(iw,ih,hasTabs,hasCats,hasSheet,sheetChars=0){
+    const w=iw>0 ? iw : 16, h=ih>0 ? ih : 9
+    let cw, ch
+    if(this.mapStage && this.mapStage.w>0 && this.mapStage.h>0){
+      cw=this.mapStage.w
+      ch=this.mapStage.h
+    }else{
+      const ww=Math.max(200,this.data.winWidth||375)
+      const wh=Math.max(200,this.data.winHeight||667)
+      const wide=ww>=600
+      const headH=(this.data.cap||0)+(wide?60:54)
+      const tabH=(hasTabs?(wide?42:46):0)+(hasCats?(wide?42:46):0)
+      const sheetMax=Math.round(wh*0.26)
+      const charsPerLine=Math.max(16,Math.floor((ww-48)/14))
+      const sheetEst=hasSheet ? Math.min(sheetMax,Math.max(wide?64:76,48+Math.ceil(sheetChars/charsPerLine)*22)) : 0
+      cw=ww
+      ch=Math.max(160,wh-headH-tabH-sheetEst)
+    }
+    const scale=Math.min(cw/w,ch/h)
+    return {boxW:Math.max(1,Math.floor(w*scale)),boxH:Math.max(1,Math.floor(h*scale))}
+  },
+  measureMapStage(){
+    if(this.closed || this.hidden || !this.data.mapViewer) return
+    const query=typeof this.createSelectorQuery==='function' ? this.createSelectorQuery()
+      : (typeof wx!=='undefined' && typeof wx.createSelectorQuery==='function' ? wx.createSelectorQuery() : null)
+    if(!query) return
+    const session=this.mapTurn, seq=this.mapOpenSeq
+    query.select('.map-canvas').boundingClientRect(rect=>{
+      if(this.closed || this.hidden || session!==this.mapTurn || seq!==this.mapOpenSeq || !this.data.mapViewer) return
+      if(!rect || !(rect.width>0 && rect.height>0)) return
+      const w=Math.floor(rect.width), h=Math.floor(rect.height)
+      if(this.mapStage && this.mapStage.w===w && this.mapStage.h===h) return
+      this.mapStage={w,h}
+      const mv=this.data.mapViewer
+      const next=this.buildMapViewer(mv.stepIndex,mv.id,mv.cat,mv.selected)
+      if(next && (next.boxW!==mv.boxW || next.boxH!==mv.boxH)) this.setData({mapViewer:next})
+    }).exec()
+  },
+  isMapVisibleOnRoute(mapId){
+    if(this.data.panel!=='route') return false
+    if((this.data.topMaps||[]).some(m=>m.id===mapId)) return true
+    const exp=this.data.expanded
+    if(!exp) return false
+    const row=(this.data.rows||[]).find(r=>r.key===exp)
+    return !!(row && (row.mapsAfter||[]).some(m=>m.id===mapId))
+  },
+  async loadStepMaps(bookId,stepMaps,force=false,stepIndex){
+    const session=this.mapTurn
+    const protect=stepMaps.map(m=>bookId+'/'+m.thumb)
+    const stillHere=()=>this.canShowMap(bookId,session) && (stepIndex===undefined || (this.s && this.s.at===stepIndex))
+    for(const m of stepMaps){
+      if(!stillHere()) return
+      const key=bookId+'/'+m.thumb
+      if(this.cachedMapSrc(key) || (!force && this.mapErrors[key])) continue
+      delete this.mapErrors[key]
+      try{
+        const src=await maps.resolve(bookId,m.thumb,{protect})
+        if(!stillHere()) return
+        this.mapSrcs[key]=src
+        delete this.mapErrors[key]
+      }catch(err){
+        if(!stillHere()) return
+        this.mapErrors[key]=(err && err.message) || '地图加载失败'
+      }
+      if(stillHere() && this.isMapVisibleOnRoute(m.id)){
+        this.render(true)
+      }
+    }
+  },
+  buildMapViewer(stepIndex,mapId,catIndex=0,selected=-1){
+    const b=this.b, s=this.s
+    if(!b || !s) return null
+    const found=this.findMapTarget(stepIndex,mapId)
+    if(!found) return null
+    const {map:m,list}=found
+    const fileKey=b.id+'/'+m.file
+    const thumbKey=b.id+'/'+m.thumb
+    const src=this.cachedMapSrc(fileKey) || this.cachedMapSrc(thumbKey) || ''
+    const error=src ? '' : (this.mapErrors[fileKey] || this.mapErrors[thumbKey] || '')
+    const cats=['全部',...Array.from(new Set(m.pins.map(p=>p.cat).filter(Boolean)))]
+    const activeCat=cats[catIndex] ? catIndex : 0
+    const filterName=activeCat ? cats[activeCat] : ''
+    const pins=m.pins.filter(p=>!filterName || p.cat===filterName).map(p=>{
+      const target=p.key ? b.byKey[p.key] : null
+      return {...p,done:!!(p.key && s.done[p.key]),title:target?target.title:p.label,more:target?(target.more||target.action||''):''}
+    })
+    const activePin=selected>=0 ? pins.find(p=>p.i===selected) || null : null
+    const dims=this.mapDims[fileKey] || this.mapDims[thumbKey] || (m.w && m.h ? {w:m.w,h:m.h} : null)
+    const sheetText=activePin ? (activePin.label+' · '+activePin.title+(activePin.more||'')) : (m.note||'')
+    const {boxW,boxH}=this.fitMapBox(dims?dims.w:0,dims?dims.h:0,list.length>1,cats.length>1,!!sheetText,sheetText.length)
+    return {
+      stepIndex:found.stepIndex,id:m.id,title:m.title,note:m.note,src,error,file:m.file,boxW,boxH,
+      tabs:list.map(x=>({id:x.id,title:x.title})),
+      cats,cat:activeCat,pins,selected:activePin ? activePin.i : -1,activePin
+    }
+  },
+  onMapImageLoad(e){
+    const mv=this.data.mapViewer
+    if(!mv || !this.b) return
+    const w=e && e.detail && e.detail.width, h=e && e.detail && e.detail.height
+    if(!(w>0 && h>0)) return
+    const key=this.b.id+'/'+mv.file
+    const prev=this.mapDims[key]
+    if(prev && prev.w===w && prev.h===h) return
+    this.mapDims[key]={w,h}
+    this.setData({mapViewer:this.buildMapViewer(mv.stepIndex,mv.id,mv.cat,mv.selected)},()=>this.measureMapStage())
+  },
+  onMapImageError(e){
+    if(!this.b) return
+    const file=dataset(e).file
+    if(!file) return
+    const key=this.b.id+'/'+file
+    delete this.mapSrcs[key]
+    this.mapErrors[key]='地图文件已失效，点此重试'
+    if(this.data.mapViewer && this.data.mapViewer.file===file){
+      const mv=this.data.mapViewer
+      this.setData({mapViewer:this.buildMapViewer(mv.stepIndex,mv.id,mv.cat,mv.selected)})
+    }
+    if(this.data.panel==='route') this.render()
+  },
+  async openMap(e){
+    if(!this.b) return
+    const d=dataset(e)
+    const found=this.findMapTarget(d.step,d.id)
+    if(!found) return toast('未找到对应地图')
+    const {stepIndex,map:m,list}=found
+    const pinIdx=d.pin!==undefined && d.pin!=='' ? +d.pin : -1
+    const bookId=this.b.id
+    const session=this.mapTurn
+    if(!this.canShowMap(bookId,session)) return
+    const thumbKey=bookId+'/'+m.thumb
+    if(this.mapErrors[thumbKey] && !this.cachedMapSrc(thumbKey)){
+      delete this.mapErrors[thumbKey]
+      this.loadStepMaps(bookId,[m],true)
+    }
+    const seq=this.mapOpenSeq=(this.mapOpenSeq||0)+1
+    this.syncProtectedMaps([bookId+'/'+m.file,bookId+'/'+m.thumb])
+    if(m.pins.length || pinIdx>=0){
+      delete this.mapErrors[bookId+'/'+m.file]
+      this.mapStage=null
+      this.setData({mapViewer:this.buildMapViewer(stepIndex,m.id,0,pinIdx)},()=>this.measureMapStage())
+      try{
+        const hd=await maps.resolve(bookId,m.file,{protect:[bookId+'/'+m.file,bookId+'/'+m.thumb]})
+        if(!this.canShowMap(bookId,session,seq)) return
+        this.mapSrcs[bookId+'/'+m.file]=hd
+        delete this.mapErrors[bookId+'/'+m.file]
+        if(this.data.mapViewer && this.data.mapViewer.id===m.id && this.data.mapViewer.stepIndex===stepIndex){
+          this.setData({mapViewer:this.buildMapViewer(stepIndex,m.id,this.data.mapViewer.cat,this.data.mapViewer.selected)},()=>this.measureMapStage())
+        }
+      }catch(err){
+        if(!this.canShowMap(bookId,session,seq)) return
+        const msg=(err && err.message) || '地图加载失败'
+        this.mapErrors[bookId+'/'+m.file]=msg
+        if(this.data.mapViewer && this.data.mapViewer.id===m.id && this.data.mapViewer.stepIndex===stepIndex){
+          this.setData({mapViewer:this.buildMapViewer(stepIndex,m.id,this.data.mapViewer.cat,this.data.mapViewer.selected)})
+        }
+        toast(msg)
+      }
+      return
+    }
+    this.setData({busy:true})
+    try{
+      // 先确保用户点击的目标地图下载成功并受缓存保护，失败时绝不静默替换成其他地图。
+      const protect=[bookId+'/'+m.file]
+      const current=await maps.resolve(bookId,m.file,{protect})
+      if(!this.canShowMap(bookId,session,seq)) return
+      this.mapSrcs[bookId+'/'+m.file]=current
+      delete this.mapErrors[bookId+'/'+m.file]
+      const urls=[]
+      for(const item of list){
+        if(item.id===m.id){ urls.push(current); continue }
+        try{
+          const src=await maps.resolve(bookId,item.file,{protect})
+          if(!this.canShowMap(bookId,session,seq)) return
+          this.mapSrcs[bookId+'/'+item.file]=src
+          protect.push(bookId+'/'+item.file)
+          urls.push(src)
+        }catch(_){
+          if(!this.canShowMap(bookId,session,seq)) return
+        }
+      }
+      if(!this.canShowMap(bookId,session,seq)) return
+      const validUrls=urls.filter(u=>maps.isValidPath(u))
+      if(!maps.isValidPath(current) || !validUrls.length) throw new Error('地图缓存已更新，请重新打开')
+      if(wx.previewImage) wx.previewImage({current,urls:validUrls})
+      else{
+        this.mapStage=null
+        this.setData({mapViewer:this.buildMapViewer(stepIndex,m.id,0,-1)},()=>this.measureMapStage())
+      }
+    }catch(err){
+      if(this.canShowMap(bookId,session,seq)){
+        this.mapErrors[bookId+'/'+m.file]=(err && err.message) || '地图加载失败'
+        toast(this.mapErrors[bookId+'/'+m.file])
+      }
+    }finally{
+      if(!this.closed) this.setData({busy:false})
+    }
+  },
+  closeMap(){ this.mapOpenSeq=(this.mapOpenSeq||0)+1; this.mapStage=null; this.setData({mapViewer:null}); this.syncProtectedMaps() },
+  async retryMapViewer(){
+    const mv=this.data.mapViewer
+    if(!mv || !this.b) return
+    delete this.mapErrors[this.b.id+'/'+mv.file]
+    await this.openMap({currentTarget:{dataset:{step:mv.stepIndex,id:mv.id,pin:mv.selected>=0?mv.selected:''}}})
+  },
+  async switchMapTab(e){
+    const mv=this.data.mapViewer
+    if(!mv || !this.b) return
+    const id=dataset(e).id
+    const found=this.findMapTarget(mv.stepIndex,id)
+    if(!found) return
+    const bookId=this.b.id
+    const session=this.mapTurn
+    if(!this.canShowMap(bookId,session)) return
+    const seq=this.mapOpenSeq=(this.mapOpenSeq||0)+1
+    this.mapStage=null
+    delete this.mapErrors[bookId+'/'+found.map.file]
+    this.syncProtectedMaps([bookId+'/'+found.map.file,bookId+'/'+found.map.thumb])
+    this.setData({mapViewer:this.buildMapViewer(mv.stepIndex,id,0,-1)},()=>this.measureMapStage())
+    try{
+      const hd=await maps.resolve(bookId,found.map.file,{protect:[bookId+'/'+found.map.file,bookId+'/'+found.map.thumb]})
+      if(!this.canShowMap(bookId,session,seq)) return
+      this.mapSrcs[bookId+'/'+found.map.file]=hd
+      delete this.mapErrors[bookId+'/'+found.map.file]
+      if(this.data.mapViewer && this.data.mapViewer.id===id && this.data.mapViewer.stepIndex===mv.stepIndex){
+        this.setData({mapViewer:this.buildMapViewer(mv.stepIndex,id,this.data.mapViewer.cat,this.data.mapViewer.selected)},()=>this.measureMapStage())
+      }
+    }catch(err){
+      if(!this.canShowMap(bookId,session,seq)) return
+      const msg=(err && err.message) || '地图加载失败'
+      this.mapErrors[bookId+'/'+found.map.file]=msg
+      if(this.data.mapViewer && this.data.mapViewer.id===id && this.data.mapViewer.stepIndex===mv.stepIndex){
+        this.setData({mapViewer:this.buildMapViewer(mv.stepIndex,id,this.data.mapViewer.cat,this.data.mapViewer.selected)})
+      }
+      toast(msg)
+    }
+  },
+  filterMapCat(e){
+    const mv=this.data.mapViewer
+    if(!mv) return
+    this.mapStage=null
+    this.setData({mapViewer:this.buildMapViewer(mv.stepIndex,mv.id,+dataset(e).i,-1)},()=>this.measureMapStage())
+  },
+  selectMapPin(e){
+    const mv=this.data.mapViewer
+    if(!mv) return
+    const idx=+dataset(e).i
+    const next=mv.selected===idx ? -1 : idx
+    this.mapStage=null
+    this.setData({mapViewer:this.buildMapViewer(mv.stepIndex,mv.id,mv.cat,next)},()=>this.measureMapStage())
+  },
+  togglePinDone(){
+    const pin=this.data.mapViewer && this.data.mapViewer.activePin
+    if(!pin || !pin.key || this.data.readOnly) return
+    this.mark({currentTarget:{dataset:{key:pin.key}}})
+  },
+  async previewRawMap(){
+    const mv=this.data.mapViewer
+    if(!mv || !this.b || !wx.previewImage) return
+    const found=this.findMapTarget(mv.stepIndex,mv.id)
+    if(!found) return
+    const bookId=this.b.id
+    const session=this.mapTurn
+    const seq=this.mapOpenSeq
+    if(!this.canShowMap(bookId,session,seq)) return
+    try{
+      const protect=[bookId+'/'+found.map.file]
+      const current=await maps.resolve(bookId,found.map.file,{protect})
+      if(!this.canShowMap(bookId,session,seq)) return
+      const urls=[]
+      for(const item of found.list){
+        if(item.id===found.map.id){ urls.push(current); continue }
+        try{
+          const src=await maps.resolve(bookId,item.file,{protect})
+          if(!this.canShowMap(bookId,session,seq)) return
+          protect.push(bookId+'/'+item.file)
+          urls.push(src)
+        }catch(_){
+          if(!this.canShowMap(bookId,session,seq)) return
+        }
+      }
+      if(!this.canShowMap(bookId,session,seq)) return
+      const validUrls=urls.filter(u=>maps.isValidPath(u))
+      if(!maps.isValidPath(current) || !validUrls.length) throw new Error('地图缓存已更新，请重新打开')
+      wx.previewImage({current,urls:validUrls})
+    }catch(err){
+      if(this.canShowMap(bookId,session,seq)){
+        toast((err && err.message) || '地图加载失败')
+      }
+    }
+  }
 })

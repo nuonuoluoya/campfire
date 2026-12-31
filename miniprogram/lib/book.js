@@ -1,9 +1,11 @@
+const { revision } = require('../data/schema')
 const labels = { must: '必做', get: '值得做', skip: '可跳过' }
 const pad = n => n<10 ? '0'+n : String(n)
 const clone = obj => JSON.parse(JSON.stringify(obj))
 const fresh = () => ({ at:0, high:0, done:{}, notes:{}, stats:{} })
 const count = (rows,s) => rows.reduce((n,r)=>n + (s.done[r.key] ? 1 : 0),0)
 const pct = (n,t) => t ? Math.min(100, n * 100 / t) : 0
+const mismatch = msg => Object.assign(new Error(msg), { code: 'BOOK_MISMATCH' })
 // 条宽保留实际比例。只有空进度和全部完成能显示为 0% 和 100%。
 function pctText(value) {
   const rounded = Math.round(value * 100) / 100
@@ -19,62 +21,190 @@ function matches(text, q) {
   return q.trim().split(/\s+/).every(token=>t.includes(normalize(token)))
 }
 function indexBook(d) {
-  const steps = [], all = [], byKey = Object.create(null)
+  const steps = [], all = [], byKey = Object.create(null), stepById = Object.create(null)
+  const retired = Object.create(null), remap = Object.create(null)
+  const retiredSteps = Object.create(null), stepRemap = Object.create(null)
+  let hasStepIds = false
   const chapters = d.chapters.map((ch,c) => {
     const chapter = { c, title:ch.title, intro:ch.intro, start:steps.length, steps:[], tasks:[] }
     ch.steps.forEach((step,j)=>{
       const n = steps.length
-      const rows = step.items.map(([type,cat,title,more,urgent],i)=>{
-        const key = 'r'+n+'-'+i
-        const row = { key,c,n,title,cat,more,type,label:labels[type],urgent:!!urgent }
+      const explicit = Number.isSafeInteger(step.id) && step.id >= 0
+      if(explicit) hasStepIds = true
+      const id = explicit ? step.id : n
+      if(stepById[id]) throw Error('攻略存在重复步骤编号 · ' + id)
+      const rows = step.items.map(([type,cat,title,more,urgent,keyId],i)=>{
+        const key = keyId || ('r'+n+'-'+i)
+        if(byKey[key]) throw Error('攻略存在重复编号 · ' + key)
+        const row = { key,c,n,i,title,cat,more,type,label:labels[type],urgent:!!urgent }
         if(eligible(row)) chapter.tasks.push(row)
         all.push(row)
         return byKey[key] = row
       })
-      const node = { c,n,j,title:step.title,tip:step.tip||ch.intro,rows,tasks:rows.filter(eligible) }
+      const maps = Array.isArray(step.maps) ? step.maps.map(m => ({
+        id: m.id,
+        title: m.title,
+        file: m.file,
+        thumb: m.thumb || m.file,
+        w: m.w || 0,
+        h: m.h || 0,
+        note: m.note || '',
+        after: Number.isInteger(m.after) ? m.after : -1,
+        afterKey: typeof m.afterKey === 'string' ? m.afterKey : '',
+        pins: Array.isArray(m.pins) ? m.pins.map((p, pi) => ({
+          i: pi, x: p.x, y: p.y, label: p.label, key: p.key || '', cat: p.cat || ''
+        })) : []
+      })) : []
+      const node = { id,c,n,j,title:step.title,tip:step.tip||ch.intro,rows,tasks:rows.filter(eligible),maps }
       chapter.steps.push(node)
       steps.push(node)
+      stepById[id] = node
     })
     return chapter
   })
   const groups = d.collections.map((g,k)=>({
-    k,title:g.title,note:g.note,rows:g.rows.map(([title,action,more,c],i)=>{
-      const key='b'+k+'-'+i
+    k,title:g.title,note:g.note,rows:g.rows.map(([title,action,more,c,keyId],i)=>{
+      const key = keyId || ('b'+k+'-'+i)
+      if(byKey[key]) throw Error('攻略存在重复编号 · ' + key)
       return byKey[key]={key,k,i,c,title,action,more,cat:g.title}
     })
   }))
-  return {id:d.id,title:d.title,version:d.version,scope:d.scope,sources:d.sources,
-    chapters,steps,groups,byKey,all,tasks:all.filter(eligible),
+  // 关联地图标记与稳定任务/收集编号，支持从任务直达地图标记及完成状态联动。
+  steps.forEach(st => {
+    st.maps.forEach(m => {
+      m.pins.forEach(p => {
+        if(!p.key || !byKey[p.key]) return
+        const target = byKey[p.key]
+        if(!p.cat) p.cat = target.cat || ''
+        if(!target.mapRef) target.mapRef = { n: st.n, mapId: m.id, pinIndex: p.i, label: p.label }
+      })
+    })
+  })
+  if(Array.isArray(d.retired)) d.retired.forEach(k=>{ retired[k]=true })
+  if(d.remap && typeof d.remap==='object') Object.keys(d.remap).forEach(k=>{ remap[k]=d.remap[k] })
+  if(Array.isArray(d.retiredSteps)) d.retiredSteps.forEach(id=>{ retiredSteps[id]=true })
+  if(d.stepRemap && typeof d.stepRemap==='object') Object.keys(d.stepRemap).forEach(k=>{ stepRemap[Number(k)]=d.stepRemap[k] })
+  const maxSteps = Math.max(steps.length, Number.isInteger(d.legacySteps) ? d.legacySteps : 0)
+  return {id:d.id,rev:revision(d),title:d.title,version:d.version,scope:d.scope,sources:d.sources,
+    chapters,steps,stepById,hasStepIds,groups,byKey,retired,remap,retiredSteps,stepRemap,maxSteps,
+    all,tasks:all.filter(eligible),
     magic:groups.find(g=>g.title.includes('魔法')), quartz:groups.find(g=>g.title.includes('回路'))}
 }
 
-function clean(book,s) {
+const knownStateKeys = ['at','high','atId','highId','bookRev','cleared','done','notes','stats']
+
+function migrateState(book,s,options={}) {
+  const { preserveExtra=false, stamp=false } = options
   const dict = x=>x && typeof x==='object' && !Array.isArray(x)
-  if(!s || !Number.isInteger(s.at) || !Number.isInteger(s.high) ||
-     !book.steps[s.at] || !book.steps[s.high] || s.at>s.high ||
-     !dict(s.done)||!dict(s.notes)||!dict(s.stats)) throw Error('存档与这册攻略不匹配')
+  const int = n=>Number.isSafeInteger(n) && n>=0 && n<10000000
+  const limit = book.maxSteps || book.steps.length
+  const last = book.steps.length - 1
+  if(!dict(s) || !int(s.at) || !int(s.high) || s.at>s.high ||
+     !dict(s.done)||!dict(s.notes)||!dict(s.stats)) throw mismatch('存档与这册攻略不匹配')
+  if(s.atId!==undefined && !int(s.atId)) throw mismatch('存档与这册攻略不匹配')
+  if(s.highId!==undefined && !int(s.highId)) throw mismatch('存档与这册攻略不匹配')
+  if(s.bookRev!==undefined && (typeof s.bookRev!=='string' || !/^[a-f0-9]{8}$/.test(s.bookRev))) {
+    throw mismatch('存档与这册攻略不匹配')
+  }
+  const resolveStep = sid => {
+    if(book.stepById && book.stepById[sid]) return book.stepById[sid]
+    if(book.stepRemap && book.stepRemap[sid]!==undefined) return book.stepById[book.stepRemap[sid]]
+    return null
+  }
+  const knownStep = sid => !!(
+    (book.stepById && book.stepById[sid]) ||
+    (book.retiredSteps && book.retiredSteps[sid]) ||
+    (book.stepRemap && book.stepRemap[sid]!==undefined)
+  )
+  let atStep, highStep
+  if(s.atId!==undefined){
+    if(!knownStep(s.atId) && s.atId>=limit) throw mismatch('存档与这册攻略不匹配')
+    atStep = resolveStep(s.atId) || book.steps[Math.min(s.at,last)]
+  }else{
+    if(s.at>=limit && !knownStep(s.at)) throw mismatch('存档与这册攻略不匹配')
+    atStep = book.hasStepIds ? (resolveStep(s.at) || book.steps[Math.min(s.at,last)]) : book.steps[Math.min(s.at,last)]
+  }
+  if(s.highId!==undefined){
+    if(!knownStep(s.highId) && s.highId>=limit) throw mismatch('存档与这册攻略不匹配')
+    highStep = resolveStep(s.highId) || book.steps[Math.min(s.high,last)]
+  }else{
+    if(s.high>=limit && !knownStep(s.high)) throw mismatch('存档与这册攻略不匹配')
+    highStep = book.hasStepIds ? (resolveStep(s.high) || book.steps[Math.min(s.high,last)]) : book.steps[Math.min(s.high,last)]
+  }
   const res=fresh()
-  res.at=s.at
-  res.high=s.high
+  res.at=atStep.n
+  let high=Math.max(res.at, highStep.n)
+  // 旧档无 highId 时，若旧步骤顺序调整，确保原已翻阅范围内的步骤仍保持开放。
+  if(s.highId===undefined && book.hasStepIds){
+    for(let sid=0; sid<=s.high && sid<limit; sid++){
+      const moved=resolveStep(sid)
+      if(moved && moved.n>high) high=moved.n
+    }
+  }
+  res.high=Math.min(high, last)
   if(s.cleared!==undefined){
     if(typeof s.cleared!=='boolean') throw Error('通关标记格式有误')
     res.cleared=s.cleared
   }
   for(const k of Object.keys(s.done)){
-    if(!book.byKey[k] || s.done[k]!==true) throw Error('存在不匹配的任务编号')
-    res.done[k]=true
+    if(s.done[k]!==true) throw mismatch('存在不匹配的任务编号')
+    if(book.byKey[k]) res.done[k]=true
+    else if(book.remap && book.remap[k]) res.done[book.remap[k]]=true
+    else if(!book.retired || !book.retired[k]) throw mismatch('存在不匹配的任务编号')
   }
   for(const k of Object.keys(s.notes)){
     const v=s.notes[k]
-    if(!/^\d+$/.test(k)||!book.steps[k]||typeof v!=='string'||v.length>4000) throw Error('笔记格式不匹配')
-    res.notes[k]=v
+    if(!/^\d+$/.test(k)||typeof v!=='string'||v.length>4000) throw Error('笔记格式不匹配')
+    const sid=Number(k)
+    if(book.stepById && book.stepById[sid]){
+      res.notes[k]=v
+    }else if(book.stepRemap && book.stepRemap[sid]!==undefined){
+      const target=String(book.stepRemap[sid])
+      if(res.notes[target]===undefined) res.notes[target]=v
+      else if(res.notes[target]!==v) res.notes[target]=(res.notes[target]+'\n'+v).slice(0,4000)
+    }else if((book.retiredSteps && book.retiredSteps[sid]) || sid<limit){
+      res.notes[k]=v
+    }else{
+      throw mismatch('笔记格式不匹配')
+    }
   }
   for(const k of Object.keys(s.stats)){
     const v=s.stats[k]
     if(!/^\d+:\d+$/.test(k)||!/^\d{1,5}$/.test(String(v))) throw Error('对账记录有误')
     res.stats[k]=String(v)
   }
+  if((stamp && book.hasStepIds) || s.atId!==undefined) res.atId=book.steps[res.at].id
+  if((stamp && book.hasStepIds) || s.highId!==undefined) res.highId=book.steps[res.high].id
+  if(((stamp && book.hasStepIds) || s.bookRev!==undefined) && book.rev) res.bookRev=book.rev
+  if(preserveExtra){
+    for(const k of Object.keys(s)){
+      if(!knownStateKeys.includes(k)) res[k]=clone(s[k])
+    }
+  }
   return res
+}
+
+function stampState(book,s) {
+  if(book.hasStepIds){
+    s.atId=book.steps[s.at].id
+    s.highId=book.steps[s.high].id
+    if(book.rev) s.bookRev=book.rev
+  }
+  return s
+}
+
+function migrateBody(book,body,options={}) {
+  if(!body || typeof body!=='object' || Array.isArray(body) || !Array.isArray(body.snapshots) || body.snapshots.length>3) {
+    throw mismatch('存档与这册攻略不匹配')
+  }
+  const extra=clone(body)
+  extra.state=migrateState(book,body.state,options)
+  extra.snapshots=body.snapshots.map(x=>({ ...clone(x), state:migrateState(book,x.state,options) }))
+  return extra
+}
+
+function clean(book,s) {
+  return migrateState(book,s)
 }
 function imported(book,str) {
   const file=JSON.parse(str.replace(/^\uFEFF/,''))
@@ -84,6 +214,7 @@ function imported(book,str) {
 function departure(book,s,to) {
   if(to<=s.at) return ''
   const cur=book.steps[s.at], next=book.steps[to], lines=[]
+  if(to===s.at+1 && cur.c===next.c) return ''
   if(to>s.high+1) lines.push('将展开目标步骤及之前的目录与收集索引。')
   const important=cur.tasks.filter(r=>!s.done[r.key] && (r.urgent || r.type==='must'))
   if(important.length) lines.push('本步还有 '+important.length+' 项必做或易错过的事。\n'+important.slice(0,2).map(r=>'· '+r.title).join('\n'))
@@ -154,30 +285,32 @@ function mergeSnapshots([base,local,remote]) {
 }
 
 function merge(book,base,local,remote) {
-  const bodies=[base,local,remote]
-  // 只用 clean 校验有效性，保留原数据中的未知字段。
+  let bodies
+  // 合并前先把基线、本机、云端统一迁移到当前攻略坐标系，支持跨版本双端无损合并。
   try {
-    for(const body of bodies){
-      if(!body || !Array.isArray(body.snapshots) || body.snapshots.length>3) return null
-      clean(book,body.state)
-      for(const copy of body.snapshots) clean(book,copy.state)
-    }
+    bodies=[base,local,remote].map(body=>migrateBody(book,body,{preserveExtra:true,stamp:book.hasStepIds}))
   } catch (_) { return null }
+  const [b0,l0,r0]=bodies
   // 外层 state 所属路线不同，勾选和笔记不能跨路线合并。
   const branch=body=>body.companion && body.companion.active
-  if(bodies.some(body=>branch(body)!==branch(base))) return null
+  if(bodies.some(body=>branch(body)!==branch(b0))) return null
   const states=bodies.map(body=>body.state)
-  if(states.some(s=>s.high<base.state.high)) return null
+  if(states.some(s=>s.high<b0.state.high)) return null
   const maps=['done','notes','stats']
   const body=mergeFields(bodies,['state','snapshots'])
-  const state=mergeFields(states,['high',...maps])
+  const state=mergeFields(states,['high','atId','highId','bookRev',...maps])
   const snapshots=mergeSnapshots(bodies.map(b=>b.snapshots))
   if(!body || !state || !snapshots) return null
-  state.high=Math.max(local.state.high,remote.state.high)
+  state.high=Math.max(l0.state.high,r0.state.high)
   for(const key of maps){
     state[key]=mergeFields(states.map(s=>s[key]),[],true)
     if(!state[key]) return null
   }
+  if(book.hasStepIds || states.some(s=>s.atId!==undefined)) state.atId=book.steps[state.at].id
+  if(book.hasStepIds || states.some(s=>s.highId!==undefined)) state.highId=book.steps[state.high].id
+  if((book.hasStepIds && book.rev) || states.some(s=>s.bookRev!==undefined)) {
+    if(book.rev) state.bookRev=book.rev
+  }
   return clone({...body,state,snapshots})
 }
-module.exports = {indexBook,pad,clone,fresh,count,pct,pctText,matches,clean,imported,departure,visible,passport,merge}
+module.exports = {indexBook,pad,clone,fresh,count,pct,pctText,matches,clean,migrateState,migrateBody,stampState,imported,departure,visible,passport,merge}

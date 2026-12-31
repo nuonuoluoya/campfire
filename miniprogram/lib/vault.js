@@ -76,6 +76,11 @@ async function request(s, data) {
     s.error = '请重新验证身份'
     notify()
   }
+  if (result && result.code === 'LIMIT') {
+    const err = new Error('请求过于频繁，稍后自动重试')
+    err.rateLimited = true
+    throw err
+  }
   if (result && result.code === 'STALE_BOOK') throw new Error('本册已更新，请刷新书库')
   if (result && ['INVALID', 'UPGRADE_REQUIRED'].includes(result.code)) {
     const err = new Error(result.code === 'INVALID' ? '云端存档格式有误' : '当前存档需要新版客户端')
@@ -124,10 +129,40 @@ async function refreshIndex(s) {
 async function readLibrary(meta) {
   const s = active
   if (!fullAccess()) throw new Error('当前账号未获书库授权')
-  const result = await request(s, meta ? { op: 'book', id: meta.id, rev: meta.rev } : { op: 'catalog' })
+  const result = await request(s, meta ? { op: 'book', id: meta.id, rev: meta.rev, format: 2 } : { op: 'catalog', format: 2 })
   check(s)
   if (!fullAccess()) throw new Error('书库权限已变更')
   return meta ? result.book : result.catalog
+}
+
+async function downloadMap(id, file) {
+  const s = active
+  if (!fullAccess()) throw new Error('当前账号未获私有地图权限')
+  if (!s.send || typeof s.send.download !== 'function') throw new Error('当前环境不支持私有地图')
+  const result = await s.send.download(id, file)
+  check(s)
+  if (result && result.code === 'FORBIDDEN') {
+    s.fullAccess = false
+    notify()
+    const err = new Error('当前微信账号没有这张地图的权限')
+    err.permanent = true
+    throw err
+  }
+  if (result && result.code === 'AUTH') {
+    s.ready = false
+    s.fullAccess = false
+    s.error = '请重新验证身份'
+    notify()
+    throw new Error(s.error)
+  }
+  if (!fullAccess()) throw new Error('书库权限已变更')
+  if (result && result.code === 'LIMIT') {
+    const err = new Error('请求过于频繁，稍后自动重试')
+    err.rateLimited = true
+    throw err
+  }
+  if (!result || !result.ok || !result.tempFilePath) throw new Error('地图加载失败')
+  return result.tempFilePath
 }
 
 function remember(s, entry) {
@@ -226,8 +261,15 @@ function validate(id, entry, b) {
     throw new Error('云端存档格式有误')
   }
   if (b) {
-    book.clean(b, body.state)
-    body.snapshots.forEach(x => book.clean(b, x.state))
+    try {
+      book.clean(b, body.state)
+      body.snapshots.forEach(x => book.clean(b, x.state))
+    } catch (err) {
+      if (err && err.code === 'BOOK_MISMATCH') {
+        err.cloudBookRev = body.state.bookRev || (body.snapshots.find(x => x.state && x.state.bookRev)?.state.bookRev)
+      }
+      throw err
+    }
   }
 }
 
@@ -395,7 +437,7 @@ function failure(s, id, err) {
 
 async function drain(s) {
   const skipped = new Set(), merged = new Set()
-  let retry = false
+  let retry = false, rateLimited = false
   while (s === active && s.ready) {
     let sent = pending(s, skipped)
     if (!sent) break
@@ -425,12 +467,14 @@ async function drain(s) {
     } catch (err) {
       if (s !== active || !s.ready) return
       skipped.add(id)
+      if (err && err.rateLimited) rateLimited = true
       if (failure(s, id, err)) retry = true
     }
   }
   if (retry) {
-    schedule(s, s.retry)
-    s.retry = Math.min(s.retry * 2, 60000)
+    const wait = rateLimited ? Math.max(s.retry, 10000) : s.retry
+    schedule(s, wait)
+    s.retry = Math.min(wait * 2, 60000)
   } else {
     s.retry = 2000
     s.offline = false
@@ -506,7 +550,8 @@ async function refresh(s, renew, poll) {
     if (!local || entry.rev !== local.rev) install(s, entry)
     s.errors.delete(id)
   } catch (err) {
-    s.errors.set(id, err.message)
+    const outdated = err && err.code === 'BOOK_MISMATCH' && err.cloudBookRev && b.rev && err.cloudBookRev !== b.rev
+    s.errors.set(id, outdated ? '本册攻略已更新，请返回书架刷新' : err.message)
   }
 }
 
@@ -563,13 +608,14 @@ function recover(id, stamp) {
   const local = read(s, id)
   if (!item || !b || (local && local.conflict != null)) throw new Error('请重新查看存档状态')
   const { body } = wx.getStorageSync(s.prefix + 'backup:' + id + ':' + stamp + ':' + item.side)
-  book.clean(b, body.state)
-  body.snapshots.forEach(x => book.clean(b, x.state))
+  const migrated = book.migrateBody(b, body, { preserveExtra: true })
+  book.stampState(b, migrated.state)
+  migrated.snapshots.forEach(x => book.stampState(b, x.state))
   backup(s, id, local, 'local')
-  if (!save(id, body, { at: body.state.at, count: book.count(b.tasks, body.state), total: b.tasks.length }, true)) {
+  if (!save(id, migrated, { at: migrated.state.at, count: book.count(b.tasks, migrated.state), total: b.tasks.length }, true)) {
     throw new Error(status())
   }
-  s.hooks.apply(copy(body))
+  s.hooks.apply(copy(migrated))
 }
 
 async function resolve(id, choice) {
@@ -618,4 +664,4 @@ async function resolve(id, choice) {
 }
 
 module.exports = { init, list, open, save, status, subscribe, flush, sync, conflicts, resolve, backups, recover,
-  fullAccess, readLibrary }
+  fullAccess, readLibrary, downloadMap }

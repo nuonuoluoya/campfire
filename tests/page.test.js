@@ -261,14 +261,24 @@ test('导入接近完成的存档，补齐最后一项才显示 100%', async t =
   assert.equal(p.data.progressLabel, '100%')
 })
 
-test('翻步提醒可以取消，可跳过不计进度，写入失败回滚，重新启动恢复原位置', async t => {
+test('有未完成的必做任务时，下一步直接翻页并保留原有勾选状态', async t => {
+  const { page: p, api, open, jump } = await launch(t)
+  await open('yijian')
+  assert.ok(p.b.steps[0].tasks.some(r => r.type === 'must' && !p.s.done[r.key]))
+  const before = clone(p.s.done)
+  jump(1)
+  assert.equal(api.modals.length, 0)
+  assert.equal(p.data.at, 1)
+  assert.equal(p.s.high, 1)
+  jump(0)
+  assert.equal(p.data.at, 0)
+  assert.deepEqual(p.s.done, before)
+  assert.equal(p.data.checked, 0)
+})
+
+test('可跳过不计进度，写入失败回滚，重新启动恢复原位置', async t => {
   const { page: p, api, open, mark, jump } = await launch(t)
   await open('yijian')
-  api.confirm = false
-  jump(1)
-  assert.match(api.modals[0].content, /必做/)
-  assert.equal(p.data.at, 0)
-  api.confirm = true
   p.taskFilter(event({ i: 1 }))
   assert.deepEqual(p.data.rows.map(r => r.key), ['r0-2'])
   p.resetFilters()
@@ -284,7 +294,7 @@ test('翻步提醒可以取消，可跳过不计进度，写入失败回滚，�
   p.toggle(event({ key: 'pending' }))
   assert.deepEqual(p.data.rows.map(r => r.key), ['r0-0'])
   jump(1)
-  assert.equal(api.modals.length, 1)
+  assert.equal(api.modals.length, 0)
   assert.equal(p.data.at, 1)
   p.onHide()
   p.onUnload()
@@ -417,13 +427,14 @@ test('旧版格式校验、导入确认、替换前备份和分享后清理临�
   assert.equal(p.s.at, 0)
   api.confirm = true
   p.importFile()
-  assert.deepEqual(p.s, state)
+  const stamped = { ...state, atId: p.b.steps[1].id, highId: p.b.steps[3].id, bookRev: p.b.rev }
+  assert.deepEqual(p.s, stamped)
   assert.doesNotMatch(JSON.stringify(p.data), /旧手记/)
   assert.deepEqual(p.snapshots[0].state.done, { [key]: true })
   go('saves')
   p.exportFile()
   assert.equal(JSON.parse(api.output).book, id)
-  assert.deepEqual(JSON.parse(api.output).state, state)
+  assert.deepEqual(JSON.parse(api.output).state, stamped)
   assert.equal(api.shared.filePath, api.path)
   assert.equal(api.deleted, api.path)
 })

@@ -7,7 +7,7 @@ exports.books = [
     "version": "PC · 1.24.32｜逸剑风云决 Wiki 修订版",
     "tag": "江湖卷",
     "theme": "red",
-    "rev": "d98f17e0",
+    "rev": "46632c6e",
     "chapters": 15,
     "steps": 55,
     "tasks": 237,

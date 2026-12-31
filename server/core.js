@@ -4,6 +4,7 @@ const crypto = require('crypto')
 const batchSize = 80
 const hash = (...parts) => crypto.createHash('sha256').update(JSON.stringify(parts)).digest('hex').slice(0, 32)
 const validId = id => typeof id === 'string' && /^[a-z][a-z0-9_-]{0,39}$/.test(id)
+const validRev = rev => typeof rev === 'string' && /^[a-f0-9]{8}$/.test(rev)
 const int = n => Number.isSafeInteger(n) && n >= 0 && n < 10000000
 const dict = x => x !== null && typeof x === 'object' && !Array.isArray(x)
 const invalid = { ok: false, code: 'INVALID' }
@@ -15,8 +16,12 @@ function validState(s) {
       typeof s.notes[k] === 'string' && s.notes[k].length <= 4000) &&
     dict(s.stats) && Object.keys(s.stats).every(k => /^\d{1,7}:\d{1,7}$/.test(k) &&
       ['string', 'number'].includes(typeof s.stats[k]) && /^\d{1,5}$/.test(s.stats[k])) &&
-    Object.keys(s).every(k => k === 'cleared' ? typeof s.cleared === 'boolean' :
-      ['at', 'high', 'done', 'notes', 'stats'].includes(k))
+    Object.keys(s).every(k => {
+      if (k === 'cleared') return typeof s.cleared === 'boolean'
+      if (k === 'atId' || k === 'highId') return int(s[k])
+      if (k === 'bookRev') return validRev(s[k])
+      return ['at', 'high', 'done', 'notes', 'stats'].includes(k)
+    })
 }
 
 function validBody(b) {

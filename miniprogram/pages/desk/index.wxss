@@ -12,11 +12,17 @@
  box-shadow:0 5rpx 16rpx #573b1912,0 1rpx 3rpx #63390016;
 }
 .art,.wash,.frame {position:absolute;pointer-events:none}
-.art {top:var(--shift);right:0;width:151%;height:306.5%;display:block}
+.art {right:0;width:151%;height:306.5%;display:block}
+/* 每格原图宽高比 2:1，居中取景，边缘留出像素防止相邻画面串入。 */
+.scene {position:absolute;right:-1%;top:38%;transform:translateY(-38%);width:102%;padding-bottom:51%;
+ background-image:var(--cover-sheet);background-size:300% 400%;background-repeat:no-repeat;pointer-events:none}
+.compact .scene,.route-art .scene {width:70%;padding-bottom:35%}
+.scene + .wash {background:linear-gradient(90deg,#fffbf2 31%,#fffbf2f0 41%,#fffbf285 56%,#fffbf200 74%)}
 .wash {inset:0;background:linear-gradient(95deg,#fffbf2fc 0%,#fffbf2ef 24%,#fffbf2bd 39%,#fffbf24d 54%,#fffbf200 72%)}
 .frame {inset:0;border:1rpx solid #714c232c;border-radius:16rpx}
 .night .wash {background:linear-gradient(95deg,#1e262b 0%,#1e262bf5 20%,#1e262bcf 35%,#1e262b40 69%,#16191a24)}
-.night .art {filter:brightness(.76)}
+.night .scene + .wash {background:linear-gradient(90deg,#1e262b 31%,#1e262bf2 41%,#1e262b98 57%,#16191a24)}
+.night .art,.night .scene {filter:brightness(.76)}
 .night .frame {border-color:#ffffff27}
 .inscription,.over {position:relative;z-index:1;color:var(--deep)}
 .inscription {padding:0 0 0 38rpx;width:72%;pointer-events:none}
@@ -24,7 +30,7 @@
 .ribbon {font-size:25rpx;line-height:54rpx;text-align:center;letter-spacing:0;color:#fff6d9;width:48rpx;height:66rpx;background:var(--paint);clip-path:polygon(0 0,100% 0,100% 100%,50% 83%,0 100%);box-shadow:inset 5rpx 0 #ffffff18,inset -5rpx 0 #ffffff18}
 .edition-text {font-size:23rpx;color:var(--a);margin-top:16rpx;letter-spacing:.15em;font-weight:500}
 .booktitle {font-size:45rpx;line-height:1.42;letter-spacing:.01em;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
-.cover.theme-red .booktitle {letter-spacing:.09em}
+.cover.theme-red .booktitle {letter-spacing:.035em}
 .suffix {font-size:36rpx;font-style:italic;font-weight:600;letter-spacing:.01em}
 .compact .suffix {font-size:32rpx}
 .facets {padding:0 0 14rpx;color:var(--muted);font-size:26rpx}
@@ -49,18 +55,7 @@
 .compact .booktitle {font-size:36rpx}
 .compact .art {width:102%}
 .facts {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.extra .ribbon {width:72rpx;white-space:nowrap}
-.extra .wash {background:linear-gradient(95deg,var(--paper) 8%,var(--paper) 40%,transparent 95%);opacity:.9}
-.extra .booktitle {letter-spacing:0;font-size:38rpx;text-shadow:0 0 10rpx var(--paper)}
-.book-no {display:none}
-.compact .extra {height:150rpx;box-shadow:none;background:var(--paper);border-radius:0;border-bottom:1rpx solid var(--line);margin-bottom:0}
-.compact .extra .wash {width:6rpx;height:78rpx;top:36rpx;left:2rpx;background:var(--a);border-radius:6rpx}
-.compact .extra .frame {display:none}
-.compact .extra .inscription {padding-left:32rpx;width:78%}
-.compact .extra .booktitle {font-size:32rpx}
-.compact .extra .facts {color:var(--muted);margin-top:8rpx;font-size:24rpx}
-.compact .extra .book-no,.compact .extra .folio {display:block;position:absolute;right:8rpx;top:51rpx;bottom:auto;font:italic 27rpx/48rpx var(--serif);color:var(--a);background:transparent;padding:0}
-.compact .extra .cover-progress {height:4rpx;background:transparent}
+.cover .booktitle {text-shadow:0 0 8rpx var(--paper)}
 .trail {margin:40rpx 0;padding-left:28rpx;border-left:4rpx solid var(--a)}
 .trail .h2 {margin-top:10rpx}
 .slots {margin:26rpx 0}
@@ -143,9 +138,10 @@
   .inscription {padding-left:20px;width:81%}
   .edition {height:41px;gap:10px}
   .ribbon {width:28px;height:37px;font-size:14px;line-height:30px;box-shadow:inset 3px 0 #ffffff18}
-  .extra .ribbon {width:42px}
   .edition-text {font-size:13px;margin-top:9px}
-  .booktitle,.extra .booktitle {font-size:24px;text-shadow:0 0 5px var(--paper)}
+  .booktitle {font-size:24px}
+  .cover .booktitle {text-shadow:0 0 5px var(--paper)}
+  .scene {min-width:376px;min-height:188px}
   .suffix {font-size:20px}
   .facts {font-size:14px;margin-top:3px}
   .sep {margin:0 7px}
@@ -153,17 +149,12 @@
   .open .icon {width:18px;height:18px}
   .folio {bottom:14px;right:14px;font-size:13px;padding:2px 9px;border-radius:5px}
   .cover-progress {margin:0}
-  .compact .cover,.compact .extra {height:100px;margin:0}
+  .compact .cover {height:100px;margin:0}
+  .compact .scene {min-width:220px;min-height:110px}
+  .route-art .scene {min-width:320px;min-height:160px}
   .compact .inscription {padding-top:16px}
   .compact .booktitle {font-size:21px}
   .compact .suffix {font-size:18px}
-  .compact .extra {border-bottom-width:1px}
-  .compact .extra .wash {width:4px;height:52px;top:24px;left:1px;border-radius:4px}
-  .compact .extra .inscription {padding-left:20px}
-  .compact .extra .booktitle {font-size:18px}
-  .compact .extra .facts {margin-top:5px;font-size:14px}
-  .compact .extra .book-no,.compact .extra .folio {right:6px;top:36px;font-size:14px;line-height:28px}
-  .compact .extra .cover-progress {height:3px}
   .ornament {padding:28px 0 12px;gap:11px}
   .hair {height:1px;width:46px}
   .star {height:5px;width:5px}
@@ -245,4 +236,51 @@
 @media (max-width:959px) {
   .open-book .wrap {display:block}
   .open-book .directory {display:none}
+}
+
+/* 攻略内嵌地图卡片与交互式全屏地图 */
+.map-card {margin:24rpx 0;border:2rpx solid var(--line);border-radius:14rpx;overflow:hidden;background:var(--soft)}
+.map-stage {position:relative;width:100%;min-height:220rpx;background:var(--soft);overflow:hidden}
+.map-stage.loaded {min-height:0}
+.map-img-wrap {position:relative;width:100%}
+.map-img {display:block;width:100%}
+.map-placeholder {position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:24rpx;text-align:center}
+.map-pins {position:absolute;inset:0;pointer-events:none}
+.map-pin {position:absolute;transform:translate(-50%,-50%);min-width:34rpx;height:34rpx;padding:0 8rpx;border-radius:999rpx;background:var(--a);color:#fff;font-size:20rpx;font-weight:600;display:flex;align-items:center;justify-content:center;box-shadow:0 2rpx 8rpx #00000040;border:2rpx solid #fff;pointer-events:auto}
+.map-pin.done {background:#8c8478;opacity:.68}
+.map-pin.active {transform:translate(-50%,-50%) scale(1.22);box-shadow:0 0 0 6rpx #ffffff99,0 4rpx 12rpx #00000055}
+.map-expand {position:absolute;right:14rpx;bottom:14rpx;display:flex;align-items:center;gap:6rpx;padding:6rpx 14rpx;border-radius:999rpx;background:#1d1915b8;color:#fff;font-size:22rpx}
+.map-expand .icon {width:24rpx;height:24rpx;color:#fff}
+.map-meta {padding:16rpx 20rpx;gap:16rpx;background:var(--paper);border-top:2rpx solid var(--line)}
+.task.open-maps {border-bottom:0}
+.map-link {margin-top:10rpx;display:inline-block}
+.map-hint {margin-top:8rpx;opacity:.88}
+.task-maps {padding:0 0 22rpx 68rpx;border-bottom:1rpx solid var(--line)}
+.task-maps .map-card {margin:14rpx 0 0}
+.map-result-links {gap:24rpx;margin-top:8rpx;flex-wrap:wrap}
+.map-modal {position:fixed;inset:0;z-index:120;background:var(--paper);display:flex;flex-direction:column}
+.map-modal-head {flex-shrink:0;box-sizing:border-box;padding:0 24rpx;min-height:92rpx;border-bottom:2rpx solid var(--line);gap:16rpx}
+.map-modal-title {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.map-tabs {flex-shrink:0;box-sizing:border-box;padding:12rpx 24rpx;gap:24rpx;overflow-x:auto;border-bottom:2rpx solid var(--line);white-space:nowrap}
+.map-canvas {flex:1;min-height:0;width:100%;background:#181512;overflow:hidden}
+.map-movable {width:100%;height:100%;display:flex;align-items:center;justify-content:center}
+.map-zoom-box {position:relative;flex:0 0 auto}
+.map-full-img {display:block;width:100%;height:100%}
+.large-pin {min-width:44rpx;height:44rpx;font-size:24rpx}
+.map-pin-sheet {flex-shrink:0;box-sizing:border-box;max-height:26vh;overflow-y:auto;padding:20rpx 24rpx calc(20rpx + env(safe-area-inset-bottom));border-top:2rpx solid var(--line);background:var(--paper);gap:16rpx}
+.small-btn {min-width:140rpx;padding:12rpx 22rpx;font-size:26rpx}
+@media (min-width:600px) {
+  .map-card {margin:16px 0;border-width:1px;border-radius:10px}
+  .map-stage {min-height:180px}
+  .map-pin {min-width:22px;height:22px;padding:0 5px;font-size:12px;border-width:1.5px}
+  .large-pin {min-width:28px;height:28px;font-size:14px}
+  .map-expand {right:10px;bottom:10px;padding:4px 10px;font-size:13px;gap:4px}
+  .map-expand .icon {width:15px;height:15px}
+  .map-meta {padding:12px 16px;border-top-width:1px}
+  .task-maps {padding:0 0 14px 36px;border-bottom-width:1px}
+  .task-maps .map-card {margin:10px 0 0}
+  .map-modal-head {padding:0 20px;min-height:56px;border-bottom-width:1px}
+  .map-tabs {padding:8px 20px;gap:18px;border-bottom-width:1px}
+  .map-pin-sheet {padding:14px 20px;border-top-width:1px}
+  .small-btn {min-width:96px;padding:8px 14px;font-size:14px}
 }

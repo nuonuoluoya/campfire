@@ -188,7 +188,12 @@ async function publicCatalog(baseUrl) {
 // 账号书库不使用公共目录、磁盘缓存或公共下载队列。
 async function accountCatalog(readLibrary, visible = local()) {
   const data = await readLibrary()
-  return visible.concat(schema.checkCatalog(data, visible).map(copyMeta))
+  const books = visible.concat(schema.checkCatalog(data, visible).map(copyMeta))
+  // 私有图集只留在授权会话中，不进入公开书库的本地缓存或分册元数据。
+  const art = data.art
+  const coverSheet = typeof art === 'string' && art.length <= schema.catalogLimit &&
+    /^\/9j\/[A-Za-z0-9+/]*={0,2}$/.test(art) ? 'data:image/jpeg;base64,' + art : ''
+  return { books, coverSheet }
 }
 
 async function accountBook(meta, readLibrary) {

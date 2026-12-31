@@ -51,7 +51,7 @@ module.exports = {
 
 ## 更新公开攻略
 
-修改 `content/yijian.json`，运行 `node scripts/content.js --book yijian`，再加 `--check` 复核。先发布并验证带版本号的正文，再更新 `static/catalog.json`。保留 `content.lock.json`，防止旧进度错位。支持远端书库的小程序版本上线后，已有公开书目的纯内容更新无需重复提交小程序代码审核。增删白名单或修改客户端逻辑仍需发布新版。详见 [扩充书库](docs/扩充书库.md)。
+修改 `content/yijian.json`，运行 `node scripts/content.js --book yijian`，再加 `--check` 复核（本地未入库的私有稿件放在 `content/<id>.json`，用 `node scripts/content.js --private` 构建到 `static/private/`）。先发布并验证带版本号的正文，再更新目录。已启用稳定编号（v2 锁）的稿件支持自由重排、跨步移动和中间插入条目，新增条目由构建脚本自动分配唯一编号，删除旧条目时将原编号记入 `D.retired` 即可兼容老存档。支持远端书库的小程序版本上线后，已有公开书目的纯内容更新无需重复提交小程序代码审核。增删白名单或修改客户端逻辑仍需发布新版。详见 [扩充书库](docs/扩充书库.md)。
 
 - 目录只含名称、版本、主题、统计、系列、类型和别名等信息。检索输入支持空格组合、简称和预设简拼。
 - 书库超过九册时常驻搜索和分类筛选。默认按最近游玩排序，首批 12 册，最多同屏页面渲染 24 册。分册读取与个人存档独立。

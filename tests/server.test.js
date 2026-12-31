@@ -470,7 +470,8 @@ test('手机和 iPad 从同一已保存版本分别勾选，合并后保留取�
   const row = c.db.prepare("SELECT payload, checked_count, rev FROM journey_saves WHERE game_id='yijian'").get()
   assert.equal(row.checked_count, 2)
   const expected = {
-    at: 0, high: 0, cleared: false, done: { 'r0-0': true, 'r0-2': true }, notes: {}, stats: { '0:0': '25', '0:1': '32' }
+    at: 0, high: 0, atId: 0, highId: 0, bookRev: guide.rev, cleared: false,
+    done: { 'r0-0': true, 'r0-2': true }, notes: {}, stats: { '0:0': '25', '0:1': '32' }
   }
   assert.deepEqual(JSON.parse(row.payload), { state: expected, snapshots: branches })
   for (const d of [phone, pad]) {

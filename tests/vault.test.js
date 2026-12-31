@@ -269,9 +269,13 @@ test('云端记录消失时先保护本机，确认清空后仍能从同步备�
   await v.resolve(b.id, 'cloud')
   assert.equal(shown, null)
   v.recover(b.id, v.backups(b.id)[0].stamp)
-  assert.deepEqual(shown, initial)
+  const expected = {
+    state: { ...initial.state, atId: 0, highId: 0, bookRev: b.rev },
+    snapshots: [{ ...initial.snapshots[0], state: { ...initial.snapshots[0].state, atId: 0, highId: 0, bookRev: b.rev } }]
+  }
+  assert.deepEqual(shown, expected)
   await v.flush()
-  assert.deepEqual(await v.open(b.id), initial)
+  assert.deepEqual(await v.open(b.id), expected)
 })
 
 test('损坏的旧缓存原键不变，其他册照常使用', async () => {

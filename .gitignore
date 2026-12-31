@@ -11,6 +11,14 @@ node_modules/
 /content/*
 !/content/yijian.json
 
+# 仅跟踪公开分册的带版本号配图，其他分册与私有封面仍排除
+!/content/maps/
+/content/maps/*
+!/content/maps/yijian/
+/content/maps/yijian/*
+!/content/maps/yijian/*.????????.jpg
+!/content/maps/yijian/*.????????.png
+
 # 微信开发者工具私有配置
 **/project.private.config.json
 

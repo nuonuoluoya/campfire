@@ -2,5 +2,5 @@
 module.exports = {
   apiBase: 'https://campfire.codingluke.site/journey',
   cloudEnv: '',
-  catalogUrl: 'https://campfire.codingluke.site/guides'
+  catalogUrl: 'https://campfire.codingluke.site/guides/v2'
 }

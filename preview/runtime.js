@@ -368,6 +368,30 @@ const wx = {
     link.download = filename
     link.click()
     setTimeout(() => URL.revokeObjectURL(link.href), 5000)
+  },
+  previewImage(options) {
+    const urls = Array.isArray(options?.urls) && options.urls.length ? options.urls : (options?.current ? [options.current] : [])
+    if (!urls.length) return
+    let idx = Math.max(0, urls.indexOf(options.current))
+    overlay.replaceChildren()
+    const box = element('div', overlay, 'modal')
+    box.style.cssText = 'position:fixed;inset:0;background:rgba(15,12,10,.92);display:flex;flex-direction:column;align-items:center;justify-content:center;padding:24px;z-index:200'
+    const img = element('img', box)
+    img.src = asset(urls[idx]) || urls[idx]
+    img.style.cssText = 'max-width:94vw;max-height:84vh;object-fit:contain;border-radius:8px'
+    const bar = element('div', box)
+    bar.style.cssText = 'display:flex;gap:16px;margin-top:14px;color:#fff'
+    const close = () => { overlay.replaceChildren(); viewport.inert = false }
+    if (urls.length > 1) {
+      const prev = element('button', bar, '', '上一张')
+      const next = element('button', bar, '', '下一张')
+      prev.onclick = () => { idx = (idx + urls.length - 1) % urls.length; img.src = asset(urls[idx]) || urls[idx] }
+      next.onclick = () => { idx = (idx + 1) % urls.length; img.src = asset(urls[idx]) || urls[idx] }
+    }
+    const done = element('button', bar, '', '关闭')
+    done.onclick = close
+    box.onclick = e => { if (e.target === box) close() }
+    viewport.inert = true
   }
 }
 
