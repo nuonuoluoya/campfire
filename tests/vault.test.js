@@ -255,7 +255,7 @@ test('备份空间不足时两种手动选择均中止，不丢进度和分支',
 test('云端记录消失时先保护本机，确认清空后仍能从同步备份恢复', async () => {
   const h = fixture(), v = newVault()
   const book = require('../miniprogram/lib/book')
-  const b = book.indexBook(require('../miniprogram/data/yijian'))
+  const b = book.indexBook(require('../content/yijian.json').D)
   const initial = { state:book.fresh(), snapshots:[{ name:'之前', stamp:123, state:book.fresh() }] }
   initial.state.notes[0] = '保留这条笔记'
   let shown
@@ -290,7 +290,7 @@ test('损坏的旧缓存原键不变，其他册照常使用', async () => {
 test('旧回执丢失后用户又取消勾选，不从过期基线把该项勾回去', async () => {
   const h = fixture(), v = newVault()
   const book = require('../miniprogram/lib/book')
-  const b = book.indexBook(require('../miniprogram/data/yijian'))
+  const b = book.indexBook(require('../content/yijian.json').D)
   const zero = { state:book.fresh(), snapshots:[] }
   const one = structuredClone(zero)
   one.state.done['r0-0'] = true

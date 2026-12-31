@@ -4,6 +4,7 @@ const book = require('../../lib/book')
 const tools = require('../../lib/tools')
 const { apiBase, cloudEnv, catalogUrl } = require('../../config')
 const backend = apiBase || cloudEnv
+const publicLibrary = !!(apiBase && library.hasPublic)
 const { clone, pad, count, pct, pctText, matches } = book
 const tab = (panel, label, icon) => ({panel,label,icon})
 const shelfTabs = [tab('shelf','世界','Globe'),tab('trail','足迹','Route'),tab('settings','我的','Feather')]
@@ -37,7 +38,7 @@ Page({
     panel:'shelf',mainTab:'shelf',home:true,nav:shelfTabs,cap:0,navHeight:48,wide:false,
     filters:['全部','进行中','已完成'],filter:0,search:false,query:'',books:[],moreBooks:false,
     series:0,genre:0,order:0,orders:['最近游玩','默认顺序','按名称'],offset:0,
-    status:'',busy:false,blocked:false,cloud:!!backend,slot:1,dark:false,large:false,compact:false,
+    status:'',busy:false,blocked:false,readOnly:false,cloud:!!backend,slot:1,dark:false,large:false,compact:false,
     theme:'red',guide:null,conflict:false,taskFilters:['全部','必做','值得做','易错过'],
     taskFilter:0,pending:false,expanded:'',q:'',region:0,listPending:false,fold:-1,
     options:[1,2,3]
@@ -49,12 +50,17 @@ Page({
       slot:!backend&&[1,2,3].includes(saved.slot) ? saved.slot : 1})
     this.bar()
     this.catalog=library.local()
+    this.libraryTurn=0
     this.limit=12
     this.unsubscribe=vault.subscribe(status=>{
-      if(status==='请重新验证身份' || (this.authorized && !vault.fullAccess())){
+      const unavailable=status==='无法连接云端'
+      if((unavailable && !this.data.readOnly) || status==='请重新验证身份' || (this.authorized && !vault.fullAccess())){
         this.authorized=false
-        this.catalog=library.local()
-        this.setData({blocked:status==='请重新验证身份',status,series:0,genre:0,query:'',filter:0,notice:''})
+        this.libraryTurn++
+        this.catalog=library.publicBooks()
+        const readOnly=unavailable && !!this.cachedPublic
+        this.setData({blocked:!readOnly && (unavailable || status==='请重新验证身份'),readOnly,status,
+          series:0,genre:0,query:'',filter:0,notice:''})
         this.switchTo('shelf')
         return
       }
@@ -77,14 +83,17 @@ Page({
   onHide(){
     clearTimeout(this.pollTimer)
     this.hidden=true
-    if(this.authorized) this.setData({verifying:true})
+    if(backend && !this.data.readOnly) this.setData({verifying:true})
     vault.flush()
   },
   async onShow(){
     if(!this.hidden) return
     this.hidden=false
     const visit=this.visit=(this.visit||0)+1
-    await this.refresh(true)
+    await this.starting
+    if(this.closed || this.hidden || visit!==this.visit) return
+    if(this.data.readOnly || this.data.blocked) await this.start()
+    else await this.refresh(true)
     if(!this.closed && !this.hidden && visit===this.visit){
       this.setData({verifying:false})
       this.schedulePoll()
@@ -92,7 +101,7 @@ Page({
   },
   schedulePoll(){
     clearTimeout(this.pollTimer)
-    if(!backend || this.hidden || this.closed || this.data.blocked) return
+    if(!backend || this.hidden || this.closed || this.data.blocked || this.data.readOnly) return
     this.pollTimer=setTimeout(async()=>{
       if(!this.data.busy) await this.refresh(false,true)
       this.schedulePoll()
@@ -100,48 +109,77 @@ Page({
   },
   async refresh(renew=false,poll=false){
     if(!backend || this.closed || this.hidden) return
+    if(this.data.readOnly || this.data.blocked) return this.start()
     await vault.sync(renew,poll)
-    if(this.closed || this.hidden || this.data.blocked) return
+    if(this.closed || this.hidden || this.data.blocked || this.data.readOnly) return
     const granted=apiBase && !this.authorized && vault.fullAccess()
     if(granted) this.authorized=true
-    if(granted || (!poll && this.data.home && this.authorized)) await this.refreshLibrary()
+    if(granted || (!poll && this.data.home && (this.authorized || publicLibrary))) await this.refreshLibrary()
     else if(this.data.home) this.shelf()
   },
-  async start(){
-    if(this.data.busy) return
+  start(){
+    if(!this.data.busy) this.starting=this.connect()
+    return this.starting
+  },
+  async connect(){
+    const offline=this.data.readOnly
+    this.libraryTurn++
     this.authorized=false
-    this.catalog=library.local()
+    this.catalog=library.publicBooks()
     this.setData({busy:true,blocked:false,notice:''})
-    this.shelf()
-    const ok=await vault.init(backend,this.data.slot,{
-      current:()=>!this.closed && this.b,
+    const login=vault.init(backend,this.data.slot,{
+      current:()=>!this.closed && !this.data.readOnly && this.b,
       apply:pack=>this.applyPack(pack),
       reconnect:()=>{
-        if(this.hidden || this.closed || this.data.busy) return
-        if(this.data.blocked) this.start()
-        else this.refresh(true)
+        if(this.hidden || this.closed) return
+        if(this.data.busy){ this.reconnectPending=true; return }
+        if(this.data.blocked || this.data.readOnly) this.start()
+        else this.refresh()
       }
     })
+    this.shelf()
+    const [ok,publicData]=await Promise.all([login,publicLibrary && library.publicCatalog(catalogUrl)])
     if(this.closed) return
+    if(publicData){
+      this.cachedPublic=publicData.cached
+      this.catalog=publicData.books
+      this.setData({notice:publicData.warning})
+    }
+    const readOnly=!ok && !!this.cachedPublic && vault.status()==='无法连接云端'
+    if(offline && !readOnly) this.switchTo('shelf')
+    this.setData({readOnly})
     if(ok && apiBase){
       this.authorized=vault.fullAccess()
-      if(this.authorized) await this.refreshLibrary()
+      if(this.authorized) await this.refreshLibrary(publicData)
     }else if(ok && catalogUrl){
       this.catalog=await library.catalog(catalogUrl)
     }
-    this.setData({busy:false,blocked:!ok||this.data.blocked,status:vault.status()})
+    this.setData({busy:false,blocked:!readOnly && (!ok || this.data.blocked),status:vault.status()})
     this.shelf()
     this.schedulePoll()
+    this.retryConnection()
   },
-  async refreshLibrary(){
-    if(!this.authorized) return
+  retryConnection(){
+    if(!this.reconnectPending || this.closed || this.hidden) return
+    this.reconnectPending=false
+    this.refresh()
+  },
+  async refreshLibrary(initial){
+    if(this.data.readOnly || this.data.blocked) return this.start()
+    const turn=++this.libraryTurn
+    const info=publicLibrary && (initial && initial.books ? initial : await library.publicCatalog(catalogUrl))
+    if(this.closed || turn!==this.libraryTurn) return
+    if(info) this.cachedPublic=info.cached
+    const visible=info ? info.books : library.local()
     try{
-      const rows=await library.accountCatalog(vault.readLibrary)
-      if(!this.authorized || this.closed) return
+      const rows=this.authorized ? await library.accountCatalog(vault.readLibrary,visible) : visible
+      if(this.closed || turn!==this.libraryTurn) return
       this.catalog=rows
-      this.setData({notice:''})
+      this.setData({notice:info ? info.warning : ''})
     }catch(err){
-      if(this.authorized) this.setData({notice:'书库更新失败 · 重试'})
+      if(!this.authorized || this.closed || turn!==this.libraryTurn) return
+      this.catalog=visible.concat(this.catalog.filter(m=>!visible.some(pub=>pub.id===m.id)))
+      this.setData({notice:'书库更新失败 · 重试'})
     }
     if(this.data.home) this.shelf()
   },
@@ -170,7 +208,7 @@ Page({
     const choices=key=>Array.from(new Set(this.catalog.map(m=>m[key]).filter(Boolean))).sort((a,b)=>a.localeCompare(b,'zh-CN'))
     const seriesNames=['全部系列',...choices('series')]
     const genres=['全部类型',...choices('genre')]
-    const history=vault.list()
+    const history=this.data.readOnly ? [] : vault.list()
     const saves=new Map(history.map(m=>[m.id,m]))
     const rows=this.catalog.map((m,i)=>{
       const save=saves.get(m.id)
@@ -218,30 +256,32 @@ Page({
     if(this.data.busy || this.data.blocked) return
     const id=dataset(e).id
     const meta=this.catalog.find(m=>m.id===id)
-    if(!meta) return
+    const readOnly=this.data.readOnly
+    if(!meta || (readOnly && !library.approved(id))) return
     this.setData({busy:true})
     try{
       const d=await (apiBase ? library.accountBook(meta,vault.readLibrary) : library.load(id))
-      if(this.closed || this.data.blocked || !this.catalog.some(m=>m.id===id && m.rev===meta.rev)) return
+      if(this.closed || this.data.blocked || readOnly!==this.data.readOnly || !this.catalog.some(m=>m.id===id && m.rev===meta.rev)) return
       const b=book.indexBook(d)
-      b.ending=tools.endingKey(meta)
-      const pack=await vault.open(id,b)
-      if(this.closed || this.data.blocked || !this.catalog.some(m=>m.id===id && m.rev===meta.rev)) return
+      b.ending=meta.endingKey && b.tasks.some(t=>t.key===meta.endingKey) ? meta.endingKey : tools.endingKey(meta)
+      const pack=readOnly ? null : await vault.open(id,b)
+      if(this.closed || this.data.blocked || readOnly!==this.data.readOnly || !this.catalog.some(m=>m.id===id && m.rev===meta.rev)) return
       this.b=b
       this.applyPack(pack)
+      if(readOnly) this.s.high=b.steps.length-1
       this.origin=this.data.panel
       this.setData({guide:{id,title:d.title,magic:!!(b.magic&&b.quartz),branchReview:tools.hasBranchReview(id)},
         theme:meta.theme,taskFilter:0,pending:false,
         conflict:vault.conflicts().includes(id),listPending:false,resuming:!!pack})
-      if(!pack && !this.save()) throw Error('未能创建进度，请检查本机空间')
+      if(!readOnly && !pack && !this.save()) throw Error('未能创建进度，请检查本机空间')
       this.switchTo('route')
       if(vault.list().some(m=>m.id===id && m.deferred)) await this.refresh()
     }catch(err){
       this.b=null
-      if(this.authorized) this.setData({notice:'刷新书库'})
+      if(this.authorized || library.approved(id)) this.setData({notice:'刷新书库'})
       toast(err.message||'这册暂时打不开')
     }
-    finally { this.setData({busy:false}) }
+    finally { this.setData({busy:false}); this.retryConnection() }
   },
   applyPack(pack){
     const b=this.b
@@ -273,6 +313,7 @@ Page({
     return ok
   },
   change(apply,replacing=false){
+    if(this.data.readOnly) return false
     const old=this.s, oldCopies=this.snapshots
     this.s=clone(old)
     this.snapshots=oldCopies.slice()
@@ -402,6 +443,12 @@ Page({
   jump(e){
     const n=+dataset(e).n
     if(!this.b.steps[n]) return
+    if(this.data.readOnly){
+      this.s.at=n
+      this.setData({taskFilter:0,resuming:false})
+      this.switchTo('route')
+      return
+    }
     const previous=this.s
     const go=()=>{
       if(previous!==this.s) return toast('进度已更新，请重新确认')

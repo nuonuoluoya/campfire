@@ -5,6 +5,11 @@
 
 # 依赖与构建产物
 node_modules/
+/static/
+
+# 仅纳入明确公开的稿件
+/content/*
+!/content/yijian.json
 
 # 微信开发者工具私有配置
 **/project.private.config.json

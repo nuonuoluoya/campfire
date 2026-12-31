@@ -458,9 +458,11 @@ async function refresh(s, renew, poll) {
     rows = await refreshIndex(s)
   } catch (err) {
     if (s !== active || !s.ready) return
-    if (renew && s.fullAccess) {
+    // 从后台返回时，网络故障也不能证明仍是同一个微信账号。
+    // 前台短暂断网则沿用已经验证的本机会话和待同步队列。
+    if (renew) {
       s.ready = false
-      s.error = '请重新验证身份'
+      s.error = '无法连接云端'
     } else {
       s.pullFailed = true
     }

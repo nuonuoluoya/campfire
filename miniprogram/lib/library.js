@@ -2,6 +2,7 @@ const builtIn = require('../data/index')
 const schema = require('../data/schema')
 
 const prefix = 'journey:library:v1:'
+const validBase = /^https:\/\/[a-z0-9.-]+(:\d+)?(\/[a-z0-9._~/-]*)?$/i
 const slots = 3
 let source = ''
 let extra = []
@@ -79,7 +80,7 @@ async function catalog(baseUrl) {
   if (source !== base) extra = []
   source = base
   if (!base) return local()
-  if (!/^https:\/\/[a-z0-9.-]+(:\d+)?(\/[a-z0-9._~/-]*)?$/i.test(base)) {
+  if (!validBase.test(base)) {
     notice = '书库地址无效，已显示内置攻略'
     return local()
   }
@@ -115,15 +116,86 @@ function verify(d, meta) {
   return d
 }
 
+// 公开白名单由安装包确定。每册的目录项与正文作为一个快照写入，
+// 新版本校验完成前始终能使用前一版。旧的匿名扩展书库缓存不能充当授权。
+const publicIds = builtIn.publicIds || []
+const approved = id => publicIds.includes(id)
+const publicKey = id => 'public:2:' + id
+let publicTurn = 0
+let published = new Map()
+
+function snapshot(base, id) {
+  const item = read(publicKey(id))
+  if (!item || item.base !== base || !item.meta || item.meta.id !== id) return null
+  try {
+    verify(item.body, item.meta)
+    return item
+  } catch (_) { return null }
+}
+
+function publicBooks() {
+  return local().map(m => published.has(m.id) ? copyMeta(published.get(m.id).meta) : m)
+}
+
+function publicBook(meta) {
+  const item = published.get(meta.id)
+  if (!item || item.meta.rev !== meta.rev) throw new Error('请联网下载这册攻略')
+  return item.body
+}
+
+async function publicCatalog(baseUrl) {
+  const turn = ++publicTurn
+  const base = String(baseUrl || '').trim().replace(/\/+$/, '')
+  const next = new Map()
+  if (!validBase.test(base)) {
+    published = next
+    return { books: local(), cached: false, warning: '书库地址无效' }
+  }
+  for (const id of publicIds) {
+    const current = published.get(id)
+    const old = current && current.base === base ? current : snapshot(base, id)
+    if (old) next.set(id, old)
+  }
+  let warning = ''
+  try {
+    const data = await request(base + '/catalog.json', schema.catalogLimit)
+    const books = schema.checkCatalog(data, [])
+    if (books.length !== publicIds.length || books.some(m => !approved(m.id))) {
+      throw new Error('公开目录不匹配')
+    }
+    for (const meta of books) {
+      if (turn !== publicTurn) break
+      const { id, rev } = meta
+      const old = next.get(id)
+      if (old && old.meta.rev === rev && JSON.stringify(meta) === JSON.stringify(old.meta)) {
+        if (old.unsaved && store(publicKey(id), { base, meta, body: old.body })) delete old.unsaved
+        continue
+      }
+      const body = verify(await request(base + '/books/' + id + '.' + rev + '.json', 2 * 1024 * 1024), meta)
+      if (turn !== publicTurn) break
+      const item = { base, meta, body }
+      if (!store(publicKey(id), item)) item.unsaved = true
+      next.set(id, item)
+    }
+  } catch (_) {
+    warning = next.size ? '正在使用上次下载的攻略 · 重试' : '首次阅读需联网下载 · 重试'
+  }
+  if (turn === publicTurn) published = next
+  if ([...published.values()].some(item => item.unsaved)) warning = '空间不足，攻略未缓存 · 重试'
+  return { books: publicBooks(), cached: published.size > 0, warning }
+}
+
 // 账号书库不使用公共目录、磁盘缓存或公共下载队列。
-async function accountCatalog(readLibrary) {
+async function accountCatalog(readLibrary, visible = local()) {
   const data = await readLibrary()
-  return local().concat(schema.checkCatalog(data, builtIn.books).map(copyMeta))
+  return visible.concat(schema.checkCatalog(data, visible).map(copyMeta))
 }
 
 async function accountBook(meta, readLibrary) {
   const book = builtIn.read(meta.id)
-  return book || verify(await readLibrary(meta), meta)
+  if (book) return book
+  if (approved(meta.id)) return publicBook(meta)
+  return verify(await readLibrary(meta), meta)
 }
 
 async function fetchBook(base, meta) {
@@ -153,4 +225,5 @@ async function load(id) {
   try { return await pending[key] } finally { delete pending[key] }
 }
 
-module.exports = { local, catalog, load, accountCatalog, accountBook, warning: () => notice }
+module.exports = { local, catalog, load, accountCatalog, accountBook, publicCatalog, publicBooks, approved,
+  hasPublic: publicIds.length > 0, warning: () => notice }

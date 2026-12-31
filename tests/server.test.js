@@ -9,7 +9,11 @@ const { compileFunction } = require('node:vm')
 const fs = require('node:fs')
 const { createJournal } = require('../server')
 const transport = require('../miniprogram/lib/transport')
+const { compileExtra } = require('../scripts/content')
 const origin = 'https://api.example.com/journey'
+const catalogUrl = 'https://static.example.com/guides'
+const files = new Map()
+const [guide] = compileExtra([['yijian.json', require('../content/yijian.json')]], [], {}, files)
 const save = (profile, rev, at = 1, id = 'first') => ({
   op: 'save', profile, rev, id, at, count: at, total: 30,
   body: { snapshots: [], state: { at, high: at, done: { 'r0-1': true },
@@ -85,11 +89,19 @@ const settle = () => new Promise(resolve => setImmediate(resolve))
 async function device(t, client, wide = false) {
   const storage = new Map()
   const api = client.createWx(storage)
+  const requests = []
   let connected = true, onNetworkChange
   const wx = {
     ...api,
     onNetworkStatusChange(fn) { onNetworkChange = fn },
-    request(opts) { return connected ? api.request(opts) : opts.fail() },
+    request(opts) {
+      if (!connected) return opts.fail()
+      if (opts.method !== 'GET') return api.request(opts)
+      requests.push(opts.url)
+      assert.equal(opts.header?.Authorization, undefined)
+      const data = files.get(opts.url.replace(catalogUrl, 'static'))
+      opts.success({ statusCode: data ? 200 : 404, data })
+    },
     getWindowInfo: () => wide ? { windowWidth: 1194, windowHeight: 834 } : { windowWidth: 390, windowHeight: 844 },
     showModal({ success }) { success({ confirm: true, content: '山门前' }) },
     showToast() {},
@@ -112,7 +124,7 @@ async function device(t, client, wide = false) {
   }
   const vault = load('lib/vault', { './transport': load('lib/transport') })
   load('pages/desk/index', {
-    '../../config': { apiBase: origin, cloudEnv: '', catalogUrl: '' },
+    '../../config': { apiBase: origin, cloudEnv: '', catalogUrl },
     '../../lib/vault': vault, '../../lib/library': load('lib/library')
   })
   t.after(() => {
@@ -125,6 +137,7 @@ async function device(t, client, wide = false) {
   assert.equal(page.data.busy, false)
   assert.equal(page.data.blocked, false)
   assert.equal(page.data.wide, wide)
+  assert.deepEqual(requests, [catalogUrl + '/catalog.json', catalogUrl + '/books/yijian.' + guide.rev + '.json'])
   return {
     page, vault, storage,
     network(isConnected) {
@@ -303,6 +316,31 @@ test('小程序 HTTPS 传输与服务端联通，令牌过期自动重登，切�
   assert.deepEqual(v.list(), [])
 })
 
+test('首次下载公开逸剑后，沿用原账号同名云档的勾选、通关、笔记和分支', async t => {
+  const c = fixture(t)
+  const send = transport(origin)
+  const { profile } = await send({ op: 'list' })
+  const old = save(profile, 0, 52, 'yijian')
+  old.count = 2
+  old.total = 228
+  Object.assign(old.body.state, {
+    cleared: true, high: 54, notes: { 52: '旧档终战' },
+    done: { 'r0-2': true, 'r52-6': true, 'b0-273': true, 'b16-236': true }
+  })
+  old.body.snapshots.push({ name: '终战前', stamp: 1, state: save(profile, 0, 1, 'yijian').body.state })
+  assert.equal((await send(old)).ok, true)
+
+  const { page, open, vault } = await device(t, c)
+  assert.equal(page.data.finished, 1)
+  await open()
+  assert.equal(page.data.checked, 2)
+  assert.deepEqual(page.s, old.body.state)
+  assert.deepEqual(page.snapshots, old.body.snapshots)
+  checkLegacyNotes(page, old.body.state.notes)
+  await vault.flush()
+  assert.equal((await send({ op: 'get', profile, id: old.id })).entry.rev, 1)
+})
+
 test('同一微信账号，iPad 冷启动和回前台读取手机进度，手机在存档页同步 iPad 的修改', async t => {
   const c = fixture(t)
   const phone = await device(t, c)
@@ -320,7 +358,7 @@ test('同一微信账号，iPad 冷启动和回前台读取手机进度，手机
   const sessions = c.db.prepare('SELECT COUNT(*) AS n, COUNT(DISTINCT owner_key) AS owners FROM journey_sessions').get()
   assert.ok(sessions.n >= 2)
   assert.equal(sessions.owners, 1)
-  assert.equal(pad.storage.size, 0)
+  assert.deepEqual([...pad.storage.values()].map(item => item.body?.id), ['yijian'])
   assert.equal(pad.page.data.books[0].count, 1)
   await pad.open()
   checkLegacyNotes(pad.page, { 0: '旧档-入山前检查装备' })

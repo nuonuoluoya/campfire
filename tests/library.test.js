@@ -4,9 +4,9 @@ const { test } = require('node:test')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')
-const { build, extract, lockPositions, compileExtra, compileRemote, simulate } = require('../scripts/content')
+const { extract, lockPositions, compileExtra, compileRemote, publicRecords, simulate } = require('../scripts/content')
 const schema = require('../miniprogram/data/schema')
-const source = path.resolve(__dirname, '../../行旅手记')
+const { usePreview, hasTrails } = require('./preview-books')
 const server = 'https://example.invalid/guides'
 const clone = x => JSON.parse(JSON.stringify(x))
 
@@ -55,15 +55,31 @@ function serve(t, n) {
   return { cache, seen, books, api, output }
 }
 
-test('书架只读索引，三册可离线打开且进度计数与原始数据吻合', async () => {
+test('小程序只保留公开索引，发布的正文与原稿逐字段一致', async () => {
+  const index = require('../miniprogram/data/index')
+  const lib = library()
+  assert.deepEqual(index.publicIds, ['yijian'])
+  assert.deepEqual(lib.local().map(m => m.id), index.publicIds)
+  assert.equal(index.read('yijian'), null)
+  assert.equal(fs.existsSync(path.resolve(__dirname, '../miniprogram/data/yijian.js')), false)
+  await assert.rejects(lib.load('yijian'))
+  const output = new Map()
+  const books = compileExtra(publicRecords(path.resolve(__dirname, '..')), [], {}, output)
+  assert.deepEqual(books.map(m => m.id), index.publicIds)
+  const { D } = require('../content/yijian.json')
+  assert.equal(books[0].rev, schema.revision(D))
+  assert.equal(books[0].endingKey, 'r52-6')
+  assert.deepEqual(JSON.parse(output.get('static/books/yijian.' + books[0].rev + '.json')), D)
+})
+
+test('离线预览的进度计数与原始数据吻合', async t => {
+  usePreview(t)
   const lib = library()
   const local = lib.local()
-  assert.equal(local.length, 3)
-  for (const m of local) assert.equal(require.cache[require.resolve('../miniprogram/data/' + m.id)], undefined)
   assert.deepEqual(await lib.catalog(''), local)
   assert.deepEqual(local.map(m => [m.id, m.chapters, m.steps, m.tasks, m.total, m.items]), [
     ['yijian', 15, 55, 237, 228, 1557], ['first', 6, 35, 189, 180, 1043], ['second', 11, 44, 203, 192, 1765]
-  ])
+  ].slice(0, hasTrails ? 3 : 1))
   for (const m of local) {
     const d = await lib.load(m.id)
     assert.deepEqual(schema.describe(d, m.tag, m.theme, m), m)
@@ -72,13 +88,18 @@ test('书架只读索引，三册可离线打开且进度计数与原始数据�
   await assert.rejects(lib.load('not-there'))
 })
 
-test('内置检索词可用于系列、类型、简拼和常用简称，客户端修改别名不污染索引', () => {
+test('检索词可用于系列、类型、简拼和常用简称，客户端修改别名不污染索引', t => {
+  usePreview(t)
   const lib = library()
   const games = lib.local()
-  assert.deepEqual(games.map(g => g.series), ['逸剑风云决', '空之轨迹', '空之轨迹'])
-  assert.deepEqual(games.map(g => g.genre), ['武侠 RPG', '日式 RPG', '日式 RPG'])
-  for (const [index, word] of [[0, 'yjfyj'], [1, '空轨FC'], [2, 'kzgjsc']]) {
-    assert.ok(games[index].aliases.includes(word))
+  const expected = [
+    ['逸剑风云决', '武侠 RPG', 'yjfyj'], ['空之轨迹', '日式 RPG', '空轨FC'], ['空之轨迹', '日式 RPG', 'kzgjsc']
+  ]
+  for (const [i, game] of games.entries()) {
+    const [series, genre, word] = expected[i]
+    assert.equal(game.series, series)
+    assert.equal(game.genre, genre)
+    assert.ok(game.aliases.includes(word))
   }
   games[0].aliases.length = 0
   assert.ok(lib.local()[0].aliases.includes('yjfyj'))
@@ -130,10 +151,10 @@ test('可选检索字段限制同时适用于构建和客户端目录解析，�
 
 test('带系列与别名的 300 册静态和合并目录均低于 512 KiB，超限在写入前失败', () => {
   const report = simulate(300)
-  assert.equal(report.local, 3)
-  assert.equal(report.remote, 297)
+  assert.equal(report.local, 0)
+  assert.equal(report.remote, 300)
   assert.ok(report.catalogBytes > 0 && report.catalogBytes < 512 * 1024)
-  assert.ok(report.combinedBytes > report.catalogBytes && report.combinedBytes < 512 * 1024)
+  assert.ok(report.combinedBytes > 0 && report.combinedBytes < report.catalogBytes)
   const huge = Array.from({ length: 300 }, (_, i) => {
     const file = entry('oversize-' + i)
     file[1].aliases = Array(10).fill('测'.repeat(60))
@@ -144,13 +165,10 @@ test('带系列与别名的 300 册静态和合并目录均低于 512 KiB，超�
   assert.ok(!output.has('static/catalog.json'))
 })
 
-test('原 HTML 的 D 对象逐字段一致，换行格式不影响提取', { skip: !fs.existsSync(source) }, async () => {
-  const lib = library()
-  const result = build({ check: true })
-  assert.deepEqual(result.local, lib.local())
-  for (const f of fs.readdirSync(source).filter(f => /^0[123]-.*\.html$/.test(f))) {
-    const { D } = extract(fs.readFileSync(path.join(source, f), 'utf8').replace(/\r?\n/g, '\r\n'))
-    assert.deepEqual(await lib.load(D.id), D)
+test('旧 HTML 稿件换行格式不影响提取', () => {
+  const record = { D: entry('demo')[1].D, books: {} }
+  for (const newline of ['\n', '\r\n']) {
+    assert.deepEqual(extract('const {D,books}=' + JSON.stringify(record) + ';' + newline), record)
   }
 })
 
@@ -176,13 +194,15 @@ test('旧存档的步骤、任务、收集顺序不可改写，允许修订说�
   assert.throws(() => lockPositions(original, next), /修改或移动/)
 })
 
-test('三册加 297 册模拟扩容，启动只拉目录，打开单册合并并发，重启离线命中缓存', async t => {
-  const { api, seen, books, output } = serve(t, 297)
+test('模拟扩容至 300 册，启动只拉目录，打开单册合并并发，重启离线命中缓存', async t => {
+  usePreview(t)
   const lib = library()
-  assert.equal(output.size, 298)
+  const n = 300 - lib.local().length
+  const { api, seen, books, output } = serve(t, n)
+  assert.equal(output.size, n + 1)
   assert.equal((await lib.catalog(server + '/')).length, 300)
   assert.deepEqual(seen, [server + '/catalog.json'])
-  const m = books[296]
+  const m = books.at(-1)
   const [a, b] = await Promise.all([lib.load(m.id), lib.load(m.id)])
   assert.equal(a.id, m.id)
   assert.deepEqual(a, b)
@@ -196,7 +216,7 @@ test('三册加 297 册模拟扩容，启动只拉目录，打开单册合并并
   assert.match(fresh.warning(), /上次目录/)
   assert.deepEqual(await fresh.load(m.id), a)
   await assert.rejects(fresh.load(books[0].id))
-  assert.equal((await fresh.catalog('')).length, 3)
+  assert.deepEqual(await fresh.catalog(''), lib.local())
   assert.equal(fresh.warning(), '')
 })
 
@@ -217,20 +237,20 @@ test('空间不足时仍可在线阅读，缓存上限三册且不会挤占预�
   assert.equal((await lib.load(books[4].id)).id, books[4].id)
 })
 
-test('拒绝无效来源、损坏分册、错误目录及与内置游戏重复的 id', async t => {
+test('拒绝无效来源、损坏分册、错误目录及与索引重复的 id', async t => {
   const { output, seen, books } = serve(t, 2)
   const lib = library()
-  assert.equal((await lib.catalog('http://example.invalid')).length, 3)
+  assert.deepEqual(await lib.catalog('http://example.invalid'), lib.local())
   assert.equal(seen.length, 0)
-  assert.equal((await lib.catalog(server)).length, 5)
+  assert.equal((await lib.catalog(server)).length, 3)
   const m = books[0]
   const file = 'static/books/' + m.id + '.' + m.rev + '.json'
   output.set(file, output.get(file).replace('桥西', '桥南'))
   await assert.rejects(lib.load(m.id), /版本/)
   output.set('static/catalog.json', '{}')
-  assert.equal((await lib.catalog(server)).length, 5)
+  assert.equal((await lib.catalog(server)).length, 3)
   assert.match(lib.warning(), /上次目录/)
-  for (const id of ['first', 'abc/def', '../yijian']) {
+  for (const id of ['yijian', 'abc/def', '../yijian']) {
     assert.throws(() => compileExtra([entry(id)], lib.local(), Object.create(null), new Map()))
   }
 })

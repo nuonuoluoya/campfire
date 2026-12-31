@@ -3,6 +3,8 @@
 const fs = require('node:fs')
 const path = require('node:path')
 const vm = require('node:vm')
+const schema = require('../miniprogram/data/schema')
+const { compileExtra, publicRecords } = require('./content')
 const project = path.join(__dirname, '..')
 const root = path.join(project, 'miniprogram')
 const preview = path.join(project, 'preview')
@@ -123,10 +125,39 @@ function compile(wxml) {
   return 'function __wxRender(__wxScope){with(__wxScope){return ' + childrenCode(parse(wxml), '""') + '}}'
 }
 
+// 只从本机目标预览读取额外分册的 JSON，绝不执行旧脚本或写回公开稿件。
+function previewBooks(filename) {
+  const records = Array.from(publicRecords(project))
+  if (fs.existsSync(path.join(preview, filename))) {
+    const lines = readTool(filename).split(/\r?\n/)
+    const prefix = 'exports.books = '
+    const index = lines.find(line => line.startsWith(prefix))
+    if (!index) throw Error('无法读取原有预览目录，已停止覆盖 ' + filename)
+    const ids = new Set(records.map(([, { D }]) => D.id))
+    for (const meta of JSON.parse(index.slice(prefix.length))) {
+      if (ids.has(meta.id)) continue
+      const header = quote('data/' + meta.id + '.js') + ':function('
+      const pos = lines.findIndex(line => line.startsWith(header))
+      const body = 'module.exports = '
+      if (pos < 0 || !lines[pos + 1]?.startsWith(body)) throw Error('原有预览缺少正文 · ' + meta.id)
+      const D = JSON.parse(lines[pos + 1].slice(body.length))
+      if (D.id !== meta.id || schema.revision(D) !== meta.rev) throw Error('原有预览版本不符 · ' + meta.id)
+      records.push([D.id + '.json', { ...meta, D }])
+    }
+  }
+  const catalog = compileExtra(records, [], Object.create(null), new Map())
+  const books = records.map(([, { D }]) => catalog.find(m => m.id === D.id))
+  const modules = new Map(records.map(([, { D }]) => ['data/' + D.id + '.js', 'module.exports = ' + quote(D)]))
+  modules.set('data/index.js', [
+    'exports.books = ' + quote(books),
+    'exports.publicIds = []',
+    "exports.read = id => exports.books.some(m => m.id === id) ? require('./' + id) : null"
+  ].join('\n'))
+  return { books, modules }
+}
+
 // 和发布书库共用生成器。只内联一份正文模板，打开分册时再套用对应编号与标题。
-function makeDemo() {
-  const local = require('../miniprogram/data/index').books
-  const { compileExtra } = require('./content')
+function makeDemo(local) {
   const sample = JSON.parse(fs.readFileSync(path.join(project, 'docs/示例攻略.json'), 'utf8').replace(/^\uFEFF/, ''))
   const series = [
     ['水路行商','靠岸之前','kazq'], ['驿站旧闻','水驿灯火','sydh'], ['江上归途','白鹭归信','blgx'],
@@ -151,8 +182,9 @@ function makeDemo() {
 }
 
 function build(demoMode = false) {
-  const demo = demoMode ? makeDemo() : null
-  const filename = demo ? '300册演示.html' : 'index.html'
+  const filename = demoMode ? '300册演示.html' : 'index.html'
+  const local = previewBooks(filename)
+  const demo = demoMode ? makeDemo(local.books) : null
   const config = {apiBase:'', cloudEnv:'', catalogUrl:demo ? demo.base : ''}
   const files = []
   function walk(folder) {
@@ -163,9 +195,12 @@ function build(demoMode = false) {
     }
   }
   walk('')
-  const modules = files.filter(f => f.endsWith('.js')).map(file =>
+  const sources = new Map(files.filter(f => f.endsWith('.js')).map(file => [file, read(file)]))
+  sources.set('config.js', 'module.exports = ' + quote(config))
+  for (const [file, source] of local.modules) sources.set(file, source)
+  const modules = Array.from(sources, ([file, source]) =>
     quote(file) + ':function(module,exports,require,wx,App,Page,getApp,getCurrentPages){\n' +
-      (file === 'config.js' ? 'module.exports = ' + quote(config) : read(file)) + '\n}'
+      source + '\n}'
   )
   const mime = { '.svg':'image/svg+xml', '.png':'image/png', '.jpg':'image/jpeg', '.jpeg':'image/jpeg', '.webp':'image/webp', '.woff2':'font/woff2' }
   const assets = {}

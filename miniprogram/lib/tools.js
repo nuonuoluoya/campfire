@@ -9,9 +9,9 @@ const hasBranchReview=id=>!limits[id]
 
 // 主线结局有时早于扩展剧情或新周目。只对已核对的书册版本启用，改版后仍可手动标记。
 const endings = {
-  yijian: { '48dc73e0':'r52-6' },
+  yijian: { '48dc73e0':'r52-6', '948b7688':'r52-6', 'd98f17e0':'r52-6' },
   first:  { f78d1284:'r32-3', '2c731b5f':'r32-3' },
-  second: { '944eb363':'r42-4', b0a95cf6:'r42-4' },
+  second: { '944eb363':'r42-4', b0a95cf6:'r42-4' , 'b6c69f2e':'r42-4' },
   kcd2:   { '0565b3a4':'r41-1' },
   bg3:    { '1f3f494b':'r48-1' },
   witcher:{ '9b541733':'r23-2' },

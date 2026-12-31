@@ -3,6 +3,9 @@
 // 使用真实 Page、书库、路标计算和存档实现，替换设备及对话框接口。
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
+const { usePreview, hasTrails } = require('./preview-books')
+const trailsTest = hasTrails ? test : test.skip
+test.beforeEach(usePreview)
 const clone = x => JSON.parse(JSON.stringify(x))
 const event = (dataset = {}, value = '') => ({ currentTarget: { dataset }, detail: { value } })
 const input = value => event({}, value)
@@ -80,7 +83,7 @@ async function launch(t, storage = new Map()) {
   return { page, api, open, go, mark, jump }
 }
 
-test('书架按名称、版本标签和状态筛选，300 册仍分批渲染', async t => {
+trailsTest('书架按名称、版本标签和状态筛选', async t => {
   const { page: p, open } = await launch(t)
   assert.equal(p.data.books.length, 3)
   p.searchShelf()
@@ -95,8 +98,12 @@ test('书架按名称、版本标签和状态筛选，300 册仍分批渲染', a
   assert.deepEqual(p.data.books.map(b => b.id), ['second'])
   p.bookFilter(event({ i: 2 }))
   assert.equal(p.data.matched, 0)
+})
+
+test('书架 300 册仍分批渲染，支持跨页搜索', async t => {
+  const { page: p } = await launch(t)
   const template = p.catalog[0]
-  for (let i = 4; i <= 300; i++) p.catalog.push({ ...template, id: 'demo-' + i, title: '试读卷 ' + i })
+  for (let i = p.catalog.length + 1; i <= 300; i++) p.catalog.push({ ...template, id: 'demo-' + i, title: '试读卷 ' + i })
   p.bookFilter(event({ i: 0 }))
   assert.equal(p.data.bookTotal, 300)
   assert.equal(p.data.books.length, 12)
@@ -111,7 +118,7 @@ test('书架按名称、版本标签和状态筛选，300 册仍分批渲染', a
   assert.deepEqual(p.data.books.map(b => b.id), ['demo-300'])
 })
 
-test('书架支持简拼、系列、类型和最近进度排序', async t => {
+trailsTest('书架支持简拼、系列、类型和最近进度排序', async t => {
   const { page:p, open } = await launch(t)
   p.queryShelf(input('空轨 fc'))
   assert.deepEqual(p.data.books.map(b=>b.id),['first'])
@@ -134,7 +141,7 @@ test('书架支持简拼、系列、类型和最近进度排序', async t => {
 test('路标和搜索只显示原有补充说明，收集列表保留所属章节', async t => {
   const { page: p, open, go } = await launch(t)
   await open('yijian')
-  const step = require('../miniprogram/data/yijian').chapters[0].steps[0]
+  const step = require('../content/yijian.json').D.chapters[0].steps[0]
   assert.deepEqual(p.data.rows.map(r => r.more), step.items.map(item => item[3]))
   const detail = p.data.rows.find(r => r.more)
   const plain = p.data.rows.find(r => !r.more)
@@ -316,7 +323,8 @@ test('攻略只有路标、收集和存档三个导航，旧笔记不展示但�
 
 test('切换本机旅人时，同款游戏的勾选、旧笔记、分支相互隔离', async t => {
   const { page: p, api, open, mark, go } = await launch(t)
-  await open('first')
+  const id = hasTrails ? 'first' : 'yijian'
+  await open(id)
   mark('r0-0')
   assert.ok(p.change(s => { s.notes[0] = '旅人一的计划' }))
   go('saves')
@@ -328,19 +336,19 @@ test('切换本机旅人时，同款游戏的勾选、旧笔记、分支相互�
   await settle()
   go('shelf')
   assert.equal(p.data.played, 0)
-  await open('first')
+  await open(id)
   assert.equal(p.data.checked, 0)
   assert.deepEqual(p.s.notes, {})
   go('saves')
   assert.equal(p.data.copies.length, 0)
   go('route')
-  mark('r0-5')
+  mark(hasTrails ? 'r0-5' : 'r0-2')
   p.back()
   go('settings')
   p.changeSlot(event({ slot: 1 }))
   await settle()
   go('trail')
-  await open('first')
+  await open(id)
   assert.deepEqual(p.s.done, { 'r0-0': true })
   assert.deepEqual(p.s.notes, { 0: '旅人一的计划' })
   assert.doesNotMatch(JSON.stringify(p.data), /旅人一的计划/)
@@ -349,7 +357,7 @@ test('切换本机旅人时，同款游戏的勾选、旧笔记、分支相互�
   assert.deepEqual(p.snapshots[0].state.notes, p.s.notes)
 })
 
-test('章节、查找和收集只显示已抵达的内容，主动跳章后开放并保留阅读范围', async t => {
+trailsTest('章节、查找和收集只显示已抵达的内容，主动跳章后开放并保留阅读范围', async t => {
   const { page: p, api, open, go, jump, mark } = await launch(t)
   await open('first')
   const next = p.b.chapters[1].start
@@ -393,15 +401,17 @@ test('章节、查找和收集只显示已抵达的内容，主动跳章后开�
 
 test('旧版格式校验、导入确认、替换前备份和分享后清理临时文件', async t => {
   const { page: p, api, open, go, mark } = await launch(t)
-  await open('second')
-  mark('r0-3')
+  const id = hasTrails ? 'second' : 'yijian'
+  const key = hasTrails ? 'r0-3' : 'r0-2'
+  await open(id)
+  mark(key)
   go('saves')
   const state = { at: 1, high: 3, done: { 'r0-0': true, 'b0-0': true }, notes: { 1: '旧手记' }, stats: { '0:0': '15' } }
   api.file = JSON.stringify({ format: 1, book: 'first', state })
   p.importFile()
   assert.equal(api.modals.length, 0)
-  assert.deepEqual(p.s.done, { 'r0-3': true })
-  api.file = '\uFEFF' + JSON.stringify({ format: 1, book: 'second', stamp: '历史备份', state })
+  assert.deepEqual(p.s.done, { [key]: true })
+  api.file = '\uFEFF' + JSON.stringify({ format: 1, book: id, stamp: '历史备份', state })
   api.confirm = false
   p.importFile()
   assert.equal(p.s.at, 0)
@@ -409,10 +419,10 @@ test('旧版格式校验、导入确认、替换前备份和分享后清理临�
   p.importFile()
   assert.deepEqual(p.s, state)
   assert.doesNotMatch(JSON.stringify(p.data), /旧手记/)
-  assert.deepEqual(p.snapshots[0].state.done, { 'r0-3': true })
+  assert.deepEqual(p.snapshots[0].state.done, { [key]: true })
   go('saves')
   p.exportFile()
-  assert.equal(JSON.parse(api.output).book, 'second')
+  assert.equal(JSON.parse(api.output).book, id)
   assert.deepEqual(JSON.parse(api.output).state, state)
   assert.equal(api.shared.filePath, api.path)
   assert.equal(api.deleted, api.path)
@@ -454,7 +464,7 @@ test('恢复分支可以保留新收集，保留当前备份，达到三份上�
   assert.equal(p.data.copies.length, 2)
 })
 
-test('分支复查保留在原有书册的收集页，空轨不显示该入口', async t => {
+test('分支复查保留在原有书册的收集页', async t => {
   const { page: p, open, go } = await launch(t)
   await open('yijian')
   go('collection')
@@ -463,7 +473,10 @@ test('分支复查保留在原有书册的收集页，空轨不显示该入口',
   assert.ok(p.data.gaps.length > 0 && p.data.gaps.every(r => r.n === 0))
   p.back()
   assert.equal(p.data.panel, 'collection')
-  p.back()
+})
+
+trailsTest('空轨不显示分支复查入口', async t => {
+  const { page: p, open, go } = await launch(t)
   for (const id of ['first', 'second']) {
     await open(id)
     go('collection')
@@ -472,7 +485,7 @@ test('分支复查保留在原有书册的收集页，空轨不显示该入口',
   }
 })
 
-test('回路试配支持仅看已拥有、撤销，保留收集记录和旧档统计', async t => {
+trailsTest('回路试配支持仅看已拥有、撤销，保留收集记录和旧档统计', async t => {
   const { page: p, open, go } = await launch(t)
   await open('first')
   assert.ok(p.change(s => { s.stats['0:0'] = '50' }))
@@ -534,7 +547,9 @@ test('只勾选少量路标也能确认通关，重开后取消通关则回到�
 
 test('勾选主线结局即通关，翻页至二周目不算通关，进度仍按原任务统计', async t => {
   const { page: p, open, go, jump, mark } = await launch(t)
-  for (const [id, key] of [['yijian','r52-6'], ['first','r32-3'], ['second','r42-4']]) {
+  const endings = { yijian: 'r52-6', first: 'r32-3', second: 'r42-4' }
+  for (const { id } of p.catalog) {
+    const key = endings[id]
     await open(id)
     jump(p.b.steps.length-1)
     assert.equal(p.data.cleared,false)
